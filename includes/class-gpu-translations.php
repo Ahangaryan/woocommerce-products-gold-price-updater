@@ -71,6 +71,10 @@ final class GPU_Translations {
 		// Pricing
 		'Pricing Formula'                 => 'فرمول قیمت‌گذاری',
 		'Making Charge %'                 => 'اجرت ساخت %',
+		'Bullion Fee (Global)'            => 'رقم متغیر شمش (کلی)',
+		'Added to (gold price × weight) for bullion products — no making charge, profit or VAT. A product-level bullion fee overrides it.' => 'برای محصولات شمش به (قیمت طلا × وزن) اضافه می‌شود — بدون اجرت ساخت، سود یا مالیات. رقمی که در هر محصول وارد شود بر این مقدار اولویت دارد.',
+		'Bullion Fee'                     => 'رقم متغیر شمش',
+		'Bullion fee'                     => 'رقم متغیر شمش',
 		'Labor cost percentage applied to gold value.' => 'درصد هزینه ساخت روی ارزش طلا اعمال می‌شود.',
 		'Seller Profit %'                 => 'سود فروشنده %',
 		'Applied to (gold value + making charge).' => 'روی (ارزش طلا + اجرت ساخت) اعمال می‌شود.',
@@ -217,6 +221,11 @@ final class GPU_Translations {
 
 		// Product meta box (GPU_Meta)
 		'Gold Pricing'                    => 'قیمت‌گذاری طلا',
+		'Gold Bullion (Bar)'              => 'شمش طلا',
+		'This product is a gold bullion'  => 'این محصول شمش طلا است',
+		'Bullion price = gold price × weight + the variable amount below. No making charge, profit or VAT.' => 'قیمت شمش = قیمت طلا × وزن + رقم متغیر زیر. بدون اجرت ساخت، سود یا مالیات.',
+		'Bullion Fee (this product)'      => 'رقم متغیر شمش (این محصول)',
+		'Empty = global default'          => 'خالی = پیش‌فرض کلی',
 		'Managed by Gold Price Updater'   => 'مدیریت‌شده توسط بروزرسان قیمت طلا',
 		'Accessories (Extras)'            => 'متعلقات (اجزای اضافه)',
 		'Accessory Weight (g)'            => 'وزن متعلقات (گرم)',

@@ -74,3 +74,5 @@ installs upgrade in place on the next admin request.
 | `_gpu_acc_in_making` (`yes`) | managed (parent) product — making charge % also applies to the accessory gold value |
 | `_gpu_seller_profit_pct` | product or variation — seller profit % override (empty = plugin default) |
 | `_gpu_vat_pct` | product or variation — VAT % override (empty = plugin default) |
+| `_gpu_bullion` (`yes`) | product or variation — price this product as a gold bullion (gold price × weight + variable amount; no making charge/profit/VAT) |
+| `_gpu_bullion_fee` | product or variation — variable bullion amount; overrides the global `bullion_fee` setting (empty = global, `0` = no premium) |

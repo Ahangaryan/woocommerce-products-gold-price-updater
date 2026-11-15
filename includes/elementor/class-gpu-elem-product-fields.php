@@ -57,6 +57,7 @@ class GPU_Elem_Product_Fields extends GPU_Elem_Base {
 				'vat'             => GPU_Translations::t( 'VAT %' ),
 				'accessory'       => GPU_Translations::t( 'Accessory Weight (grams)' ),
 				'stone_fee'       => GPU_Translations::t( 'Stone / Accessory Fee' ),
+				'bullion_fee'     => GPU_Translations::t( 'Bullion Fee' ),
 				'raw_gold_value'  => GPU_Translations::t( 'Raw Gold Value (computed)' ),
 			),
 			)
@@ -128,6 +129,11 @@ class GPU_Elem_Product_Fields extends GPU_Elem_Base {
 
 			case 'stone_fee':
 				$value = GPU_Products::stone_fee( $product_id, $managed_id );
+
+				return $this->wrap( GPU_Formatter::number( $value, $decimals ) );
+
+			case 'bullion_fee':
+				$value = GPU_Products::bullion_fee( $product_id, $managed_id );
 
 				return $this->wrap( GPU_Formatter::number( $value, $decimals ) );
 
@@ -256,13 +262,24 @@ class GPU_Elem_Product_Fields extends GPU_Elem_Base {
 			return null;
 		}
 
-		$mk_pct = GPU_Products::making_charge_pct( $product_id, $managed_id );
-		if ( null === $mk_pct ) {
+		$effective = GPU_Gold_Price_Service::effective_price();
+		if ( null === $effective ) {
 			return null;
 		}
 
-		$effective = GPU_Gold_Price_Service::effective_price();
-		if ( null === $effective ) {
+		// Bullion: gold price × weight + the variable amount (no labor/profit/VAT).
+		if ( GPU_Products::is_bullion( $product_id, $managed_id ) ) {
+			return GPU_Pricing_Engine::bullion(
+				$weight,
+				$effective,
+				0.0,
+				GPU_Products::bullion_fee( $product_id, $managed_id ),
+				array( 'decimals' => 6 )
+			);
+		}
+
+		$mk_pct = GPU_Products::making_charge_pct( $product_id, $managed_id );
+		if ( null === $mk_pct ) {
 			return null;
 		}
 

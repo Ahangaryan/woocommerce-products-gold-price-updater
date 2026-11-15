@@ -22,6 +22,14 @@
  * falsy the making charge applies to the main gold value only — accessory
  * weight is still priced (you pay for the metal) but carries no labor.
  *
+ * Bullion (gold bar) mode — see bullion():
+ *
+ *   final_price = weight * effective_gold_price + bullion_fee
+ *
+ * A bullion has no making charge, no seller profit and no VAT; its only
+ * markup is the single variable `bullion_fee` amount (product-level amount
+ * first, global setting otherwise — resolved by GPU_Products).
+ *
  * @package GoldPriceUpdater
  */
 
@@ -41,7 +49,9 @@ final class GPU_Pricing_Engine {
 	 *           accessory_weight (grams, priced at the same effective price),
 	 *           stone_fee (fixed amount added to the final price),
 	 *           include_accessory_in_making (truthy → making charge % also
-	 *           applies to the accessory gold value; default falsy).
+	 *           applies to the accessory gold value; default falsy),
+	 *           bullion_fee (fixed amount added to the final price — bullion
+	 *           premium; default 0).
 	 *
 	 * @param array<string, mixed> $input See above.
 	 *
@@ -65,11 +75,13 @@ final class GPU_Pricing_Engine {
 		$vat_pct   = self::num( isset( $input['vat_pct'] ) ? $input['vat_pct'] : 0 );
 		$acc_w     = self::num( isset( $input['accessory_weight'] ) ? $input['accessory_weight'] : 0 );
 		$stone_fee = self::num( isset( $input['stone_fee'] ) ? $input['stone_fee'] : 0 );
+		$bullion   = self::num( isset( $input['bullion_fee'] ) ? $input['bullion_fee'] : 0 );
 
 		// Domain validation: negative inputs are refused, not clamped.
 		if ( self::cmp( $weight, '0' ) < 0 || self::cmp( $gold, '0' ) < 0 || self::cmp( $buffer, '0' ) < 0
 			|| self::cmp( $mk_pct, '0' ) < 0 || self::cmp( $pr_pct, '0' ) < 0 || self::cmp( $vat_pct, '0' ) < 0
-			|| self::cmp( $acc_w, '0' ) < 0 || self::cmp( $stone_fee, '0' ) < 0 ) {
+			|| self::cmp( $acc_w, '0' ) < 0 || self::cmp( $stone_fee, '0' ) < 0
+			|| self::cmp( $bullion, '0' ) < 0 ) {
 			return null;
 		}
 
@@ -89,7 +101,7 @@ final class GPU_Pricing_Engine {
 		$making     = self::div( self::mul( $mk_base, $mk_pct ), '100' );
 		$profit     = self::div( self::mul( self::add( $raw, $making ), $pr_pct ), '100' );
 		$vat        = self::div( self::mul( $making, $vat_pct ), '100' );
-		$final_raw  = self::add( self::add( self::add( self::add( $raw, $making ), $stone_fee ), $profit ), $vat );
+		$final_raw  = self::add( self::add( self::add( self::add( self::add( $raw, $making ), $stone_fee ), $bullion ), $profit ), $vat );
 
 		$round_mode = isset( $input['round_mode'] ) ? (string) $input['round_mode'] : 'none';
 		$round_step = isset( $input['round_step'] ) ? (float) $input['round_step'] : 0.0;
@@ -104,6 +116,7 @@ final class GPU_Pricing_Engine {
 			'raw_gold_value'       => self::to_float( $raw ),
 			'making_charge'        => self::to_float( $making ),
 			'stone_fee'            => self::to_float( $stone_fee ),
+			'bullion_fee'          => self::to_float( $bullion ),
 			'seller_profit'        => self::to_float( $profit ),
 			'vat'                  => self::to_float( $vat ),
 			'final_price'          => self::to_float( $final ),
@@ -135,6 +148,40 @@ final class GPU_Pricing_Engine {
 					'making_charge_pct' => $making_charge_pct,
 					'seller_profit_pct' => $seller_profit_pct,
 					'vat_pct'           => $vat_pct,
+				),
+				$opts
+			)
+		);
+	}
+
+	/**
+	 * Bullion (gold bar) price: gold value + one variable amount.
+	 *
+	 *   final_price = weight × effective_gold_price + fee
+	 *
+	 * No making charge, no seller profit, no VAT — a bullion's only markup is
+	 * the fee passed in (the product's own amount when set, otherwise the
+	 * plugin-wide `bullion_fee`; GPU_Products resolves that priority).
+	 *
+	 * @param float $weight     Bullion weight in grams.
+	 * @param float $gold_price Current gold price (pre-buffer).
+	 * @param float $buffer     Buffer added to the gold price.
+	 * @param float $fee        Variable bullion amount, in shop currency.
+	 * @param array<string, mixed> $opts decimals/round_mode/round_step/currency_divisor.
+	 *
+	 * @return array<string, float>|null
+	 */
+	public static function bullion( $weight, $gold_price, $buffer, $fee, array $opts = array() ) {
+		return self::calculate(
+			array_merge(
+				array(
+					'weight'            => $weight,
+					'gold_price'        => $gold_price,
+					'buffer'            => $buffer,
+					'making_charge_pct' => 0,
+					'seller_profit_pct' => 0,
+					'vat_pct'           => 0,
+					'bullion_fee'       => $fee,
 				),
 				$opts
 			)

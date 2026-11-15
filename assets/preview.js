@@ -27,6 +27,9 @@
 			'&stone_fee=' + encodeURIComponent(val('gpu_stone_fee')) +
 			'&seller_profit=' + encodeURIComponent(val('gpu_seller_profit')) +
 			'&vat=' + encodeURIComponent(val('gpu_vat')) +
+			'&bullion=' + (document.getElementById('gpu_bullion') &&
+				document.getElementById('gpu_bullion').checked ? 'yes' : 'no') +
+			'&bullion_fee=' + encodeURIComponent(val('gpu_bullion_fee')) +
 			'&acc_in_making=' + (document.getElementById('gpu_acc_in_making') &&
 				document.getElementById('gpu_acc_in_making').checked ? 'yes' : 'no');
 
@@ -43,7 +46,12 @@
 				var response = JSON.parse(request.responseText);
 				if (response.success) {
 					var d = response.data;
-					var lines = [
+					var isBullion = document.getElementById('gpu_bullion') &&
+						document.getElementById('gpu_bullion').checked;
+					var lines = isBullion ? [
+						'Raw gold value: ' + d.raw_gold_value,
+						'Bullion fee: ' + d.bullion_fee
+					] : [
 						'Raw gold value: ' + d.raw_gold_value,
 						'Making charge: ' + d.making_charge
 					];
@@ -53,8 +61,10 @@
 					if (d.stone_fee > 0) {
 						lines.push('Stone fee: ' + d.stone_fee);
 					}
-					lines.push('Seller profit: ' + d.seller_profit);
-					lines.push('VAT: ' + d.vat);
+					if (!isBullion) {
+						lines.push('Seller profit: ' + d.seller_profit);
+						lines.push('VAT: ' + d.vat);
+					}
 					lines.push('Final price: ' + d.final_price);
 					box.textContent = lines.join('\n');
 				} else {

@@ -50,6 +50,27 @@ inherited from the parent by variations when left empty:
   empty = default. The preview endpoint resolves empty boxes exactly like a
   real sync.
 
+## Gold bullion (شمش طلا)
+
+A bullion is priced differently from jewellery:
+
+```
+price = gold price × weight + variable amount
+```
+
+- **Pricing → Bullion Fee (Global)** — the shop-wide variable amount (in shop
+  currency).
+- **Product → Gold Pricing → Gold Bullion (Bar)** — tick it on a bar; this
+  also enables "Managed by Gold Price Updater".
+- **Bullion Fee (this product)** — an amount for this specific bar; it
+  **overrides** the global one. Empty = global default; an explicit `0` means
+  no premium.
+
+A bullion has **no making charge, no profit and no VAT** — the variable
+amount is the whole markup. Leave the making charge / profit / VAT fields
+empty on a bullion; they are ignored. Weight still comes from the WooCommerce
+weight field, and the usual sale-price and rounding rules apply.
+
 ## Set up products
 
 1. Edit a product → **Gold Pricing** box → tick **Managed by Gold Price

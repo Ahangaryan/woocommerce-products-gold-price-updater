@@ -289,6 +289,7 @@ final class GPU_Admin {
 
 			// Pricing.
 			'default_making_charge_pct' => min( 100.0, max( 0.0, (float) ( $post['gpu_default_mk'] ?? 0 ) ) ),
+			'bullion_fee'      => max( 0.0, (float) ( $post['gpu_bullion_fee'] ?? 0 ) ),
 			'seller_profit_pct' => min( 100.0, max( 0.0, (float) ( $post['gpu_profit'] ?? 7 ) ) ),
 			'vat_pct'          => min( 100.0, max( 0.0, (float) ( $post['gpu_vat'] ?? 10 ) ) ),
 			'round_mode'       => in_array( $post['gpu_round_mode'] ?? '', array( 'none', 'nearest', 'up', 'down' ), true )

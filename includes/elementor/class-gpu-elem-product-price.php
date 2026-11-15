@@ -50,6 +50,7 @@ class GPU_Elem_Product_Price extends GPU_Elem_Base {
 				'accessory_gold_value' => GPU_Translations::t( 'Accessory gold value' ),
 				'making_charge'        => GPU_Translations::t( 'Making charge' ),
 				'stone_fee'            => GPU_Translations::t( 'Stone / accessory fee' ),
+				'bullion_fee'          => GPU_Translations::t( 'Bullion fee' ),
 				'seller_profit'        => GPU_Translations::t( 'Seller profit' ),
 				'vat'                  => GPU_Translations::t( 'VAT' ),
 				'effective_gold_price' => GPU_Translations::t( 'Effective gold price used' ),
@@ -104,40 +105,51 @@ class GPU_Elem_Product_Price extends GPU_Elem_Base {
 			return $this->wrap( '' );
 		}
 
-		$mk_pct = GPU_Products::making_charge_pct( $product_id, $managed_id );
-		if ( null === $mk_pct ) {
-			return $this->wrap( '' );
-		}
-
-		$profit_pct = GPU_Products::seller_profit_pct( $product_id, $managed_id );
-		if ( null === $profit_pct ) {
-			return $this->wrap( '' );
-		}
-
-		$vat_pct = GPU_Products::vat_pct( $product_id, $managed_id );
-		if ( null === $vat_pct ) {
-			return $this->wrap( '' );
-		}
-
 		$effective = GPU_Gold_Price_Service::effective_price();
 		if ( null === $effective ) {
 			return $this->wrap( '' );
 		}
 
-		$breakdown = GPU_Pricing_Engine::price(
-			$weight,
-			$effective,
-			0.0,
-			$mk_pct,
-			$profit_pct,
-			$vat_pct,
-			array(
-				'decimals'                    => 6,
-				'accessory_weight'            => GPU_Products::accessory_weight( $product_id, $managed_id ),
-				'stone_fee'                   => GPU_Products::stone_fee( $product_id, $managed_id ),
-				'include_accessory_in_making' => GPU_Products::accessory_in_making( $product_id, $managed_id ),
-			)
-		);
+		if ( GPU_Products::is_bullion( $product_id, $managed_id ) ) {
+			// Bullion: gold price × weight + the variable amount (no labor/profit/VAT).
+			$breakdown = GPU_Pricing_Engine::bullion(
+				$weight,
+				$effective,
+				0.0,
+				GPU_Products::bullion_fee( $product_id, $managed_id ),
+				array( 'decimals' => 6 )
+			);
+		} else {
+			$mk_pct = GPU_Products::making_charge_pct( $product_id, $managed_id );
+			if ( null === $mk_pct ) {
+				return $this->wrap( '' );
+			}
+
+			$profit_pct = GPU_Products::seller_profit_pct( $product_id, $managed_id );
+			if ( null === $profit_pct ) {
+				return $this->wrap( '' );
+			}
+
+			$vat_pct = GPU_Products::vat_pct( $product_id, $managed_id );
+			if ( null === $vat_pct ) {
+				return $this->wrap( '' );
+			}
+
+			$breakdown = GPU_Pricing_Engine::price(
+				$weight,
+				$effective,
+				0.0,
+				$mk_pct,
+				$profit_pct,
+				$vat_pct,
+				array(
+					'decimals'                    => 6,
+					'accessory_weight'            => GPU_Products::accessory_weight( $product_id, $managed_id ),
+					'stone_fee'                   => GPU_Products::stone_fee( $product_id, $managed_id ),
+					'include_accessory_in_making' => GPU_Products::accessory_in_making( $product_id, $managed_id ),
+				)
+			);
+		}
 
 		if ( null === $breakdown || ! isset( $breakdown[ $component ] ) ) {
 			return $this->wrap( '' );

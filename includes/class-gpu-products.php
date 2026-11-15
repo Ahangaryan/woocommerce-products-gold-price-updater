@@ -6,6 +6,8 @@
  *  - find managed products (meta flag) in DB-size-aware batches;
  *  - resolve weight (product weight unit → grams) and making charge
  *    (product override → default setting) per product / variation;
+ *  - route bullion (gold bar) products to the bullion formula: gold price ×
+ *    weight + one variable amount (product amount → global setting);
  *  - compute the price via GPU_Pricing_Engine and write it only when it
  *    actually changed (update_only_if_changed);
  *  - respect the sale-price behavior setting;
@@ -27,6 +29,8 @@ final class GPU_Products {
 	const META_ACC_IN_MAKING    = '_gpu_acc_in_making';
 	const META_SELLER_PROFIT    = '_gpu_seller_profit_pct';
 	const META_VAT              = '_gpu_vat_pct';
+	const META_BULLION          = '_gpu_bullion';
+	const META_BULLION_FEE      = '_gpu_bullion_fee';
 
 	/** Weight units → grams (WooCommerce shop weight unit is normally one of these). */
 	const WEIGHT_TO_GRAM = array(
@@ -72,22 +76,6 @@ final class GPU_Products {
 			return array( 'status' => 'skipped', 'reason' => 'missing_weight' );
 		}
 
-		$mk_pct = self::making_charge_pct( $product_id, $managed_id );
-		if ( null === $mk_pct ) {
-			return array( 'status' => 'skipped', 'reason' => 'invalid_making_charge' );
-		}
-
-		// Per-product overrides (product → parent → settings); null = invalid stored override.
-		$profit_pct = self::seller_profit_pct( $product_id, $managed_id );
-		if ( null === $profit_pct ) {
-			return array( 'status' => 'skipped', 'reason' => 'invalid_seller_profit' );
-		}
-
-		$vat_pct = self::vat_pct( $product_id, $managed_id );
-		if ( null === $vat_pct ) {
-			return array( 'status' => 'skipped', 'reason' => 'invalid_vat_pct' );
-		}
-
 		// Sale price behavior.
 		if ( 'skip_on_sale' === ( $context['sale_mode'] ?? 'regular_only' )
 			&& '' !== (string) $product->get_sale_price()
@@ -95,23 +83,57 @@ final class GPU_Products {
 			return array( 'status' => 'skipped', 'reason' => 'on_sale' );
 		}
 
-		$result = GPU_Pricing_Engine::price(
-			$weight,
-			$effective, // Engine adds buffer again? No — effective already includes it; pass 0 buffer.
-			0.0,
-			$mk_pct,
-			$profit_pct, // Resolved per product (override → parent → setting); context values are only a fallback.
-			$vat_pct,
-			array(
-				'decimals'                    => (int) ( $context['decimals'] ?? 2 ),
-				'round_mode'                  => (string) ( $context['round_mode'] ?? 'none' ),
-				'round_step'                  => (float) ( $context['round_step'] ?? 0 ),
-				'currency_divisor'            => (float) ( $context['divisor'] ?? 1 ),
-				'accessory_weight'            => self::accessory_weight( $product_id, $managed_id ),
-				'stone_fee'                   => self::stone_fee( $product_id, $managed_id ),
-				'include_accessory_in_making' => 'yes' === get_post_meta( $managed_id, self::META_ACC_IN_MAKING, true ),
-			)
+		$price_opts = array(
+			'decimals'         => (int) ( $context['decimals'] ?? 2 ),
+			'round_mode'       => (string) ( $context['round_mode'] ?? 'none' ),
+			'round_step'       => (float) ( $context['round_step'] ?? 0 ),
+			'currency_divisor' => (float) ( $context['divisor'] ?? 1 ),
 		);
+
+		if ( self::is_bullion( $product_id, $managed_id ) ) {
+			// Bullion (gold bar): gold price × weight + one variable amount.
+			// No making charge, no seller profit, no VAT.
+			$result = GPU_Pricing_Engine::bullion(
+				$weight,
+				$effective,
+				0.0,
+				self::bullion_fee( $product_id, $managed_id ),
+				$price_opts
+			);
+		} else {
+			$mk_pct = self::making_charge_pct( $product_id, $managed_id );
+			if ( null === $mk_pct ) {
+				return array( 'status' => 'skipped', 'reason' => 'invalid_making_charge' );
+			}
+
+			// Per-product overrides (product → parent → settings); null = invalid stored override.
+			$profit_pct = self::seller_profit_pct( $product_id, $managed_id );
+			if ( null === $profit_pct ) {
+				return array( 'status' => 'skipped', 'reason' => 'invalid_seller_profit' );
+			}
+
+			$vat_pct = self::vat_pct( $product_id, $managed_id );
+			if ( null === $vat_pct ) {
+				return array( 'status' => 'skipped', 'reason' => 'invalid_vat_pct' );
+			}
+
+			$result = GPU_Pricing_Engine::price(
+				$weight,
+				$effective, // Engine adds buffer again? No — effective already includes it; pass 0 buffer.
+				0.0,
+				$mk_pct,
+				$profit_pct, // Resolved per product (override → parent → setting); context values are only a fallback.
+				$vat_pct,
+				array_merge(
+					$price_opts,
+					array(
+						'accessory_weight'            => self::accessory_weight( $product_id, $managed_id ),
+						'stone_fee'                   => self::stone_fee( $product_id, $managed_id ),
+						'include_accessory_in_making' => 'yes' === get_post_meta( $managed_id, self::META_ACC_IN_MAKING, true ),
+					)
+				)
+			);
+		}
 
 		if ( null === $result ) {
 			return array( 'status' => 'error', 'reason' => 'engine_rejected_input' );
@@ -148,6 +170,7 @@ final class GPU_Products {
 			'raw'    => $result['raw_gold_value'],
 			'stone'  => $result['stone_fee'],
 			'accessory_gold' => $result['accessory_gold_value'],
+			'bullion_fee'    => $result['bullion_fee'],
 		);
 	}
 
@@ -325,6 +348,52 @@ final class GPU_Products {
 		$flag = get_post_meta( $managed_id ? $managed_id : $product_id, self::META_ACC_IN_MAKING, true );
 
 		return 'yes' === $flag;
+	}
+
+	/**
+	 * Whether the product (or its parent variation) is sold as a gold bullion.
+	 *
+	 * @param int $product_id
+	 * @param int $managed_id
+	 *
+	 * @return bool
+	 */
+	public static function is_bullion( $product_id, $managed_id = 0 ) {
+		$flag = get_post_meta( $product_id, self::META_BULLION, true );
+
+		if ( '' === $flag || null === $flag ) {
+			$flag = $managed_id && $managed_id !== $product_id
+				? get_post_meta( $managed_id, self::META_BULLION, true )
+				: '';
+		}
+
+		return 'yes' === $flag;
+	}
+
+	/**
+	 * Variable bullion amount: product amount → parent amount → global setting.
+	 *
+	 * The amount entered on the product always wins (even `0`, i.e. "no
+	 * premium"); only an empty field falls back to the global `bullion_fee`.
+	 *
+	 * @param int $product_id
+	 * @param int $managed_id
+	 *
+	 * @return float
+	 */
+	public static function bullion_fee( $product_id, $managed_id = 0 ) {
+		$raw = get_post_meta( $product_id, self::META_BULLION_FEE, true );
+		if ( '' === $raw || null === $raw ) {
+			$raw = $managed_id && $managed_id !== $product_id
+				? get_post_meta( $managed_id, self::META_BULLION_FEE, true )
+				: '';
+		}
+
+		if ( '' !== $raw && null !== $raw && is_numeric( $raw ) && (float) $raw >= 0 ) {
+			return (float) $raw;
+		}
+
+		return max( 0.0, (float) GPU_Settings::get_setting( 'bullion_fee', 0.0 ) );
 	}
 
 	/**

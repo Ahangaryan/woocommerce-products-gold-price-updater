@@ -15,6 +15,7 @@ Elementor all consume it — none of them re-implement it.
 | accessory_weight (grams, optional) | product meta → parent meta → 0 (`_gpu_accessory_weight`) |
 | stone_fee (optional, fixed) | product meta → parent meta → 0 (`_gpu_stone_fee`) |
 | include_accessory_in_making (optional) | product meta flag `_gpu_acc_in_making` on the managed (parent) product |
+| bullion_fee (optional) | bullion products only: product meta `_gpu_bullion_fee` → parent meta → `bullion_fee` setting (via `GPU_Products::bullion_fee()`) |
 | seller_profit_pct | product meta → parent meta → setting `seller_profit_pct` (default 7) |
 | vat_pct | product meta → parent meta → setting `vat_pct` (default 10) |
 | round_mode / round_step | settings (none / nearest / up / down) |
@@ -34,6 +35,27 @@ seller_profit        = (raw_gold_value + making_charge) × seller_profit_pct / 1
 vat                  = making_charge × vat_pct / 100      ← VAT applies to the making charge ONLY
 final_price          = raw_gold_value + making_charge + stone_fee + seller_profit + vat
 ```
+
+### Gold bullion (bars)
+
+A product flagged as a bullion (`_gpu_bullion = yes`) uses `GPU_Pricing_Engine::bullion()`
+instead of the jewellery formula:
+
+```
+final_price = (gold_price + buffer) × weight + bullion_fee
+```
+
+- **No making charge, no seller profit, no VAT** — a bullion is metal plus a
+  single variable amount.
+- `bullion_fee` priority: the amount entered on the product → the parent
+  amount (for variations) → the global `bullion_fee` setting. An explicit `0`
+  on the product means "no premium" and still overrides the global amount;
+  only an empty field inherits.
+- `GPU_Pricing_Engine::calculate()` accepts `bullion_fee` too (default 0, so
+  regular products are unaffected) and reports it in the breakdown as
+  `bullion_fee`.
+- Rounding and decimals apply to the bullion final price exactly as they do
+  for jewellery.
 
 ### Accessories (opt-in extras)
 

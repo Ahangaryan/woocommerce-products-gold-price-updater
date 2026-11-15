@@ -4,7 +4,7 @@ Tags: woocommerce, gold, price, dynamic-pricing, elementor
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.4.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -21,6 +21,7 @@ Gold Price Updater keeps a gold shop's prices in step with the market without ev
 * **Realtime polling** — an optional (on by default) high-frequency poller checks the gold price every 15–3600 seconds and reprices instantly on a change; when the price is unchanged, the poll costs nothing.
 * **Variable products** — every variation is priced independently (its own weight and making charge, falling back to the parent's values).
 * **Accessories & per-product overrides** — optional accessory weight (priced as metal), fixed stone fee, and per-product seller profit / VAT overrides on each product.
+* **Gold bullion (bars)** — tick "Gold Bullion" on a product and it is priced as gold price × weight + one variable amount: a global "Bullion Fee" with a per-product override that always wins (no making charge, profit or VAT).
 * **Sale-price behavior is a setting** — "update regular price only" (default) or "skip on-sale products".
 * **Logs + sync history** — structured, secret-redacted logs and a per-sync history table, both auto-pruned.
 * **Elementor dynamic tags** — gold price (effective/API/buffer/manual/karat/currency/source), per-product fields (weight, accessory weight, stone fee, percents with raw-number or computed money-value display), per-product price breakdown incl. the final price, and last-update time. Every tag has Before/After text and a Fallback. Optional: the core never depends on Elementor.
@@ -47,6 +48,11 @@ Only products where you ticked "Managed by Gold Price Updater" (meta `_gpu_manag
 No — VAT is calculated on the making charge only, per the project's pricing rules.
 
 == Changelog ==
+
+= 1.4.0 =
+* New: gold bullion products — price = gold price × weight + a variable bullion fee (per-product amount overrides the global setting); no making charge, profit or VAT.
+* New: Pricing → Bullion Fee (Global) setting and a per-product Bullion Fee field.
+* New: Bullion Fee field/component in the Elementor Product Fields and Price Breakdown tags.
 
 = 1.2.0 =
 * New: realtime gold-price polling — check the price every 15s+ and update products the moment it changes; unchanged prices skip all product work.

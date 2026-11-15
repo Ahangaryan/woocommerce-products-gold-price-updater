@@ -114,6 +114,8 @@ Settings live in `wp_options` (see below); high-volume data never touches
 | `_gpu_acc_in_making` | parent product | `'yes'` → making charge % also applies to the accessory gold value |
 | `_gpu_seller_profit_pct` | product or variation | seller profit % override (empty = parent, then setting) |
 | `_gpu_vat_pct` | product or variation | VAT % override (empty = parent, then setting) |
+| `_gpu_bullion` | product or variation | `'yes'` → priced as a gold bullion (see "Gold bullion" below) |
+| `_gpu_bullion_fee` | product or variation | variable bullion amount; **wins over** the global `bullion_fee` setting (empty = global, `0` = no premium) |
 
 Weight comes from the standard WooCommerce weight field (shop weight unit
 converted to grams; variations fall back to their parent).
@@ -175,6 +177,20 @@ Extras are opt-in per product: accessory weight is priced as metal, the stone
 fee is a fixed add-on, and the making-charge base stays main-gold-only unless
 the product opts in via `_gpu_acc_in_making`.
 ```
+
+### Gold bullion
+
+A product with `_gpu_bullion = yes` bypasses the jewellery formula entirely:
+
+```
+final_price = (gold_price + buffer) × weight + bullion_fee   ← GPU_Pricing_Engine::bullion()
+```
+
+No making charge, no seller profit, no VAT. `bullion_fee` resolves
+product amount → parent amount → `bullion_fee` setting
+(`GPU_Products::bullion_fee()`); the product amount always wins, and an
+explicit `0` means "no premium". `calculate()` accepts `bullion_fee`
+(default 0) so the key is always present in the breakdown.
 
 Defaults: profit 7%, VAT 10% — both are **settings, never hard-code them**.
 The spec's §64 example text (profit 2,047,500) contradicts its own formula;

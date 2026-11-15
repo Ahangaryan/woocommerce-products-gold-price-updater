@@ -4,6 +4,36 @@ All notable changes to Gold Price Updater for WooCommerce are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] — 2026-11-15
+
+### Added
+- **Gold bullion (شمش طلا) products** — a new per-product mode with its own
+  formula:
+
+  ```
+  bullion_price = (gold_price + buffer) × weight + bullion_fee
+  ```
+
+  No making charge, no seller profit, no VAT: a bullion is metal plus one
+  variable amount.
+  - New **Pricing → Bullion Fee (Global)** setting: the shop-wide variable
+    amount, in shop currency.
+  - New product field **Bullion Fee (this product)**: a per-product amount
+    that **overrides the global one** (empty = global; an explicit `0` means
+    no premium). Variations fall back to their parent's amount.
+  - New **Gold Bullion (Bar)** checkbox in the product meta box; ticking it
+    also opts the product into plugin management, so a bullion never sits
+    unmanaged.
+  - `GPU_Pricing_Engine::bullion()` plus a `bullion_fee` component in
+    `calculate()`'s breakdown (0 for regular products, so their prices are
+    unchanged).
+  - Product-edit preview shows raw gold value + bullion fee + final price for
+    a bullion.
+  - Elementor: `Bullion Fee` field on the Product Fields tag and `Bullion
+    fee` component on the Product Price Breakdown tag; both compute the
+    bullion breakdown for a bullion product.
+- Persian translations for the new fields and settings.
+
 ## [1.3.0] — 2026-10-03
 
 ### Added

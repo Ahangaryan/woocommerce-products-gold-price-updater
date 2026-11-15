@@ -43,6 +43,7 @@ final class GPU_Settings {
 
 			// ---- Pricing -------------------------------------------------
 			'default_making_charge_pct' => 0.0, // fallback when a product leaves it empty.
+			'bullion_fee'            => 0.0,            // bullion premium (gold price × weight + this); a product amount overrides it.
 			'seller_profit_pct'      => 7.0,
 			'vat_pct'                => 10.0,
 			'profit_base'            => 'raw_plus_making', // future-proofing (§20).
