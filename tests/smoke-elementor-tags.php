@@ -105,6 +105,8 @@ namespace {
 		static $repo = array(
 			12 => array( 'id' => 12, 'weight' => 2.5, 'parent' => 0 ),
 			13 => array( 'id' => 13, 'weight' => 1.0, 'parent' => 12 ), // variation of 12.
+			14 => array( 'id' => 14, 'weight' => 10.0, 'parent' => 0 ), // gold bullion.
+			15 => array( 'id' => 15, 'weight' => 5.0, 'parent' => 14 ), // variation of the bullion.
 		);
 		if ( ! isset( $repo[ $id ] ) ) {
 			return null;
@@ -198,6 +200,7 @@ namespace {
 		'seller_profit_pct'         => 7.0,
 		'vat_pct'                   => 10.0,
 		'default_making_charge_pct' => 15.0,
+		'bullion_fee'               => 1500000.0,
 		'decimals'                  => 2,
 	) );
 	update_option( 'gpu_state', array( 'api_price' => 10000000.0, 'last_sync_ok' => time() ) );
@@ -212,6 +215,16 @@ namespace {
 			'_gpu_seller_profit_pct' => '7',
 			'_gpu_vat_pct'           => '10',
 			'_gpu_acc_in_making'     => 'no',
+		),
+		// Product 14: 10 g bullion with its own 2,000,000 premium (overrides the
+		// 1,500,000 global amount). Making charge / profit / VAT must NOT apply.
+		14 => array(
+			'_gpu_managed'       => 'yes',
+			'_gpu_bullion'       => 'yes',
+			'_gpu_bullion_fee'   => '2000000',
+			'_gpu_making_charge_pct' => '15',
+			'_gpu_seller_profit_pct' => '7',
+			'_gpu_vat_pct'           => '10',
 		),
 	);
 
@@ -378,6 +391,58 @@ namespace {
 	$tag = new GPU_Elem_Product_Fields( array( 'field' => 'making_charge', 'pct_display' => 'raw_number' ) );
 	check( 'variation/managed-inherit', $tag->get_value(), '15' );
 	\Elementor\Plugin::$instance->documents->current_main_id = 12;
+
+	// ------------------------------------------------- 7) Gold bullion.
+	// 10 g × effective 10,200,000 = 102,000,000 + 2,000,000 product premium.
+	\Elementor\Plugin::$instance->documents->current_main_id = 14;
+
+	$tag = new GPU_Elem_Product_Price( array( 'component' => 'final_price', 'decimals' => 0 ) );
+	check( 'bullion/final-with-product-fee', $tag->get_value(), '104.000.000' );
+
+	$tag = new GPU_Elem_Product_Price( array( 'component' => 'raw_gold_value', 'decimals' => 0 ) );
+	check( 'bullion/raw-gold-value', $tag->get_value(), '102.000.000' );
+
+	$tag = new GPU_Elem_Product_Price( array( 'component' => 'bullion_fee', 'decimals' => 0 ) );
+	check( 'bullion/fee-component', $tag->get_value(), '2.000.000' );
+
+	// No labour, no profit, no VAT on a bullion.
+	$tag = new GPU_Elem_Product_Price( array( 'component' => 'making_charge', 'decimals' => 0 ) );
+	check( 'bullion/no-making-charge', $tag->get_value(), '0' );
+
+	$tag = new GPU_Elem_Product_Price( array( 'component' => 'seller_profit', 'decimals' => 0 ) );
+	check( 'bullion/no-seller-profit', $tag->get_value(), '0' );
+
+	$tag = new GPU_Elem_Product_Price( array( 'component' => 'vat', 'decimals' => 0 ) );
+	check( 'bullion/no-vat', $tag->get_value(), '0' );
+
+	$tag = new GPU_Elem_Product_Fields( array( 'field' => 'bullion_fee', 'decimals' => 0 ) );
+	check( 'bullion/fields-fee', $tag->get_value(), '2.000.000' );
+
+	// Empty product amount → the global 1,500,000 applies.
+	$GLOBALS['__gpu_options']['__meta'][14]['_gpu_bullion_fee'] = '';
+	$tag = new GPU_Elem_Product_Price( array( 'component' => 'final_price', 'decimals' => 0 ) );
+	check( 'bullion/global-fee-inherited', $tag->get_value(), '103.500.000' );
+
+	// An explicit 0 on the product means "no premium" and still wins.
+	$GLOBALS['__gpu_options']['__meta'][14]['_gpu_bullion_fee'] = '0';
+	$tag = new GPU_Elem_Product_Price( array( 'component' => 'final_price', 'decimals' => 0 ) );
+	check( 'bullion/explicit-zero-overrides-global', $tag->get_value(), '102.000.000' );
+
+	$GLOBALS['__gpu_options']['__meta'][14]['_gpu_bullion_fee'] = '2000000';
+
+	// Variation of a bullion inherits the flag + the parent's amount.
+	\Elementor\Plugin::$instance->documents->current_main_id = 15;
+	$tag = new GPU_Elem_Product_Price( array( 'component' => 'final_price', 'decimals' => 0 ) );
+	check( 'bullion/variation-inherits-fee', $tag->get_value(), '53.000.000' );
+	\Elementor\Plugin::$instance->documents->current_main_id = 12;
+
+	// A regular product is untouched by bullion mode.
+	$tag = new GPU_Elem_Product_Price( array( 'component' => 'final_price', 'decimals' => 0 ) );
+	check( 'bullion/regular-product-unchanged', $tag->get_value(), '37.717.250' );
+
+	// Engine-level guards: a negative premium is refused, not clamped.
+	check( 'bullion/engine-rejects-negative-fee', GPU_Pricing_Engine::bullion( 10, 10000000, 0, -5 ), null );
+	check( 'bullion/engine-rejects-zero-weight', GPU_Pricing_Engine::bullion( 0, 10000000, 0, 2000000 ), null );
 
 	echo "\n" . ( 0 === $failures ? 'ALL CHECKS PASSED' : $failures . ' CHECK(S) FAILED' ) . "\n";
 	exit( 0 === $failures ? 0 : 1 );

@@ -8,11 +8,14 @@
 php tests/smoke-elementor-tags.php   # exit 0 + ALL CHECKS PASSED
 ```
 
-It stubs the minimal Elementor + WordPress surface, seeds settings and two
-fake products (a simple product and a variation), and asserts the rendered
-output of all four tags: gold-price variants, the before/after/fallback
-wrapper, the two percent display modes (raw number / money value), the price
-breakdown components, and variation → parent meta inheritance.
+It stubs the minimal Elementor + WordPress surface, seeds settings and four
+fake products (a simple product, its variation, a gold bullion and the
+bullion's variation), and asserts the rendered output of all four tags:
+gold-price variants, the before/after/fallback wrapper, the two percent
+display modes (raw number / money value), the price breakdown components,
+variation → parent meta inheritance, and the bullion formula (product fee →
+global fee, explicit `0` overriding the global amount, no making
+charge/profit/VAT, negative/zero guard rails).
 
 ## What is covered today
 
