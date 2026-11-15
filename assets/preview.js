@@ -3,13 +3,32 @@
 	'use strict';
 
 	/*
-	 * A gold bullion has no making charge, seller profit or VAT, so those
-	 * fields are disabled (and dimmed) while the bullion box is ticked. They
-	 * stay disabled rather than removed: GPU_Meta::save() leaves the stored
-	 * values untouched for a bullion, so unticking the box does not lose them.
+	 * A gold bullion is priced as metal + one variable amount, so labour, profit,
+	 * VAT and the accessory/stone extras do not apply. Those fields are disabled
+	 * (and dimmed) while the bullion box is ticked. They stay disabled rather
+	 * than removed: GPU_Meta::save() leaves the stored values untouched for a
+	 * bullion, so unticking the box does not lose them.
 	 */
 	var bullionBox = document.getElementById('gpu_bullion');
-	var bullionOnly = ['gpu_making_charge', 'gpu_seller_profit', 'gpu_vat'];
+	var bullionOnly = [
+		'gpu_making_charge',
+		'gpu_seller_profit',
+		'gpu_vat',
+		'gpu_accessory_weight',
+		'gpu_stone_fee',
+		'gpu_acc_in_making'
+	];
+	var bullionExtraRows = ['gpu_accessories_title'];
+
+	function dimRow(el, on) {
+		var row = el.parentNode;
+		while (row && row.tagName !== 'P' && row.tagName !== 'TR') {
+			row = row.parentNode;
+		}
+		if (row) {
+			row.style.opacity = on ? '0.45' : '';
+		}
+	}
 
 	function syncBullionFields() {
 		var on = !!(bullionBox && bullionBox.checked);
@@ -21,11 +40,11 @@
 			}
 
 			field.disabled = on;
+			dimRow(field, on);
+		});
 
-			var row = field.parentNode;
-			while (row && row.tagName !== 'P' && row.tagName !== 'TR') {
-				row = row.parentNode;
-			}
+		bullionExtraRows.forEach(function (id) {
+			var row = document.getElementById(id);
 			if (row) {
 				row.style.opacity = on ? '0.45' : '';
 			}

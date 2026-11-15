@@ -93,7 +93,7 @@ final class GPU_Meta {
 			<span class="description"><?php echo GPU_Translations::e( 'Percent of the raw gold value. Empty = use the plugin default.' ); ?></span>
 		</p>
 
-		<p><strong style="display:block;margin-bottom:4px"><?php echo GPU_Translations::e( 'Accessories (Extras)' ); ?></strong></p>
+		<p id="gpu_accessories_title"><strong style="display:block;margin-bottom:4px"><?php echo GPU_Translations::e( 'Accessories (Extras)' ); ?></strong></p>
 		<p style="margin-top:0">
 			<label for="gpu_accessory_weight"><?php echo GPU_Translations::e( 'Accessory Weight (g)' ); ?></label><br>
 			<input type="number" step="0.001" min="0" id="gpu_accessory_weight" name="gpu_accessory_weight"
@@ -179,13 +179,14 @@ final class GPU_Meta {
 			delete_post_meta( $product_id, GPU_Products::META_BULLION_FEE );
 		}
 
-		// Making charge / profit / VAT are irrelevant to a bullion and their
-		// inputs are disabled in the editor, so a bullion save must not touch
-		// the stored values — unticking the box later restores them.
-		$keep_percents = 'yes' === $bullion;
+		// Making charge, profit, VAT and the accessory/stone extras are
+		// irrelevant to a bullion and their inputs are disabled in the editor,
+		// so a bullion save must not touch the stored values — unticking the box
+		// later restores them.
+		$is_bullion = 'yes' === $bullion;
 
 		// Making charge % (empty = inherit).
-		if ( ! $keep_percents ) {
+		if ( ! $is_bullion ) {
 			if ( isset( $_POST['gpu_making_charge'] ) && '' !== trim( (string) $_POST['gpu_making_charge'] ) ) {
 				$mk = (float) $_POST['gpu_making_charge'];
 				if ( $mk >= 0 && $mk <= 100 ) {
@@ -197,37 +198,43 @@ final class GPU_Meta {
 		}
 
 		// Accessory weight in grams (empty/0 = none → meta deleted).
-		if ( isset( $_POST['gpu_accessory_weight'] ) && '' !== trim( (string) $_POST['gpu_accessory_weight'] ) ) {
-			$acc = (float) $_POST['gpu_accessory_weight'];
-			if ( $acc > 0 ) {
-				update_post_meta( $product_id, GPU_Products::META_ACCESSORY_WEIGHT, (string) $acc );
+		if ( ! $is_bullion ) {
+			if ( isset( $_POST['gpu_accessory_weight'] ) && '' !== trim( (string) $_POST['gpu_accessory_weight'] ) ) {
+				$acc = (float) $_POST['gpu_accessory_weight'];
+				if ( $acc > 0 ) {
+					update_post_meta( $product_id, GPU_Products::META_ACCESSORY_WEIGHT, (string) $acc );
+				} else {
+					delete_post_meta( $product_id, GPU_Products::META_ACCESSORY_WEIGHT );
+				}
 			} else {
 				delete_post_meta( $product_id, GPU_Products::META_ACCESSORY_WEIGHT );
 			}
-		} else {
-			delete_post_meta( $product_id, GPU_Products::META_ACCESSORY_WEIGHT );
 		}
 
 		// Fixed stone/accessory fee (empty/0 = none → meta deleted).
-		if ( isset( $_POST['gpu_stone_fee'] ) && '' !== trim( (string) $_POST['gpu_stone_fee'] ) ) {
-			$fee = (float) $_POST['gpu_stone_fee'];
-			if ( $fee > 0 ) {
-				update_post_meta( $product_id, GPU_Products::META_STONE_FEE, (string) $fee );
+		if ( ! $is_bullion ) {
+			if ( isset( $_POST['gpu_stone_fee'] ) && '' !== trim( (string) $_POST['gpu_stone_fee'] ) ) {
+				$fee = (float) $_POST['gpu_stone_fee'];
+				if ( $fee > 0 ) {
+					update_post_meta( $product_id, GPU_Products::META_STONE_FEE, (string) $fee );
+				} else {
+					delete_post_meta( $product_id, GPU_Products::META_STONE_FEE );
+				}
 			} else {
 				delete_post_meta( $product_id, GPU_Products::META_STONE_FEE );
 			}
-		} else {
-			delete_post_meta( $product_id, GPU_Products::META_STONE_FEE );
 		}
 
-		update_post_meta(
-			$product_id,
-			GPU_Products::META_ACC_IN_MAKING,
-			isset( $_POST['gpu_acc_in_making'] ) && 'yes' === $_POST['gpu_acc_in_making'] ? 'yes' : 'no'
-		);
+		if ( ! $is_bullion ) {
+			update_post_meta(
+				$product_id,
+				GPU_Products::META_ACC_IN_MAKING,
+				isset( $_POST['gpu_acc_in_making'] ) && 'yes' === $_POST['gpu_acc_in_making'] ? 'yes' : 'no'
+			);
+		}
 
 		// Per-product seller profit % (empty = inherit).
-		if ( ! $keep_percents ) {
+		if ( ! $is_bullion ) {
 			if ( isset( $_POST['gpu_seller_profit'] ) && '' !== trim( (string) $_POST['gpu_seller_profit'] ) ) {
 				$pct = (float) $_POST['gpu_seller_profit'];
 				if ( $pct >= 0 && $pct <= 100 ) {
@@ -239,7 +246,7 @@ final class GPU_Meta {
 		}
 
 		// Per-product VAT % (empty = inherit).
-		if ( ! $keep_percents ) {
+		if ( ! $is_bullion ) {
 			if ( isset( $_POST['gpu_vat'] ) && '' !== trim( (string) $_POST['gpu_vat'] ) ) {
 				$pct = (float) $_POST['gpu_vat'];
 				if ( $pct >= 0 && $pct <= 100 ) {

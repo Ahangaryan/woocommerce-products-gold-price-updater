@@ -68,9 +68,9 @@ price = gold price × weight + variable amount
 
 A bullion has **no making charge, no profit and no VAT** — the variable
 amount is the whole markup. Ticking **Gold Bullion (Bar)** disables (and
-dims) the making charge, seller profit and VAT inputs, so nobody edits fields
-that do not apply; their stored values are kept and come back if you untick
-the box. Weight still comes from the WooCommerce weight field, and the usual
+dims) the making charge, seller profit, VAT and accessory/stone inputs, so
+nobody edits fields that do not apply; their stored values are kept and come
+back if you untick the box. Weight still comes from the WooCommerce weight field, and the usual
 sale-price and rounding rules apply.
 
 ## Set up products
