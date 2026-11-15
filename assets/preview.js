@@ -2,6 +2,41 @@
 (function () {
 	'use strict';
 
+	/*
+	 * A gold bullion has no making charge, seller profit or VAT, so those
+	 * fields are disabled (and dimmed) while the bullion box is ticked. They
+	 * stay disabled rather than removed: GPU_Meta::save() leaves the stored
+	 * values untouched for a bullion, so unticking the box does not lose them.
+	 */
+	var bullionBox = document.getElementById('gpu_bullion');
+	var bullionOnly = ['gpu_making_charge', 'gpu_seller_profit', 'gpu_vat'];
+
+	function syncBullionFields() {
+		var on = !!(bullionBox && bullionBox.checked);
+
+		bullionOnly.forEach(function (id) {
+			var field = document.getElementById(id);
+			if (!field) {
+				return;
+			}
+
+			field.disabled = on;
+
+			var row = field.parentNode;
+			while (row && row.tagName !== 'P' && row.tagName !== 'TR') {
+				row = row.parentNode;
+			}
+			if (row) {
+				row.style.opacity = on ? '0.45' : '';
+			}
+		});
+	}
+
+	if (bullionBox) {
+		bullionBox.addEventListener('change', syncBullionFields);
+		syncBullionFields();
+	}
+
 	var btn = document.getElementById('gpu-preview-btn');
 	var box = document.getElementById('gpu-preview-result');
 	var input = document.getElementById('gpu_making_charge');

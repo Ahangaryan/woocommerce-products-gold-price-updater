@@ -29,6 +29,10 @@ versioning follows [Semantic Versioning](https://semver.org/).
     unchanged).
   - Product-edit preview shows raw gold value + bullion fee + final price for
     a bullion.
+  - Ticking **Gold Bullion (Bar)** disables and dims the making charge,
+    seller profit and VAT inputs, so a bar is never edited with fields that
+    do not apply. Saving a bullion leaves those stored values untouched
+    (they return if the box is unticked).
   - Elementor: `Bullion Fee` field on the Product Fields tag and `Bullion
     fee` component on the Product Price Breakdown tag; both compute the
     bullion breakdown for a bullion product.

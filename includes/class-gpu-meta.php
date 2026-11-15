@@ -179,14 +179,21 @@ final class GPU_Meta {
 			delete_post_meta( $product_id, GPU_Products::META_BULLION_FEE );
 		}
 
+		// Making charge / profit / VAT are irrelevant to a bullion and their
+		// inputs are disabled in the editor, so a bullion save must not touch
+		// the stored values — unticking the box later restores them.
+		$keep_percents = 'yes' === $bullion;
+
 		// Making charge % (empty = inherit).
-		if ( isset( $_POST['gpu_making_charge'] ) && '' !== trim( (string) $_POST['gpu_making_charge'] ) ) {
-			$mk = (float) $_POST['gpu_making_charge'];
-			if ( $mk >= 0 && $mk <= 100 ) {
-				update_post_meta( $product_id, GPU_Products::META_MAKING_CHARGE, (string) $mk );
+		if ( ! $keep_percents ) {
+			if ( isset( $_POST['gpu_making_charge'] ) && '' !== trim( (string) $_POST['gpu_making_charge'] ) ) {
+				$mk = (float) $_POST['gpu_making_charge'];
+				if ( $mk >= 0 && $mk <= 100 ) {
+					update_post_meta( $product_id, GPU_Products::META_MAKING_CHARGE, (string) $mk );
+				}
+			} else {
+				delete_post_meta( $product_id, GPU_Products::META_MAKING_CHARGE );
 			}
-		} else {
-			delete_post_meta( $product_id, GPU_Products::META_MAKING_CHARGE );
 		}
 
 		// Accessory weight in grams (empty/0 = none → meta deleted).
@@ -220,23 +227,27 @@ final class GPU_Meta {
 		);
 
 		// Per-product seller profit % (empty = inherit).
-		if ( isset( $_POST['gpu_seller_profit'] ) && '' !== trim( (string) $_POST['gpu_seller_profit'] ) ) {
-			$pct = (float) $_POST['gpu_seller_profit'];
-			if ( $pct >= 0 && $pct <= 100 ) {
-				update_post_meta( $product_id, GPU_Products::META_SELLER_PROFIT, (string) $pct );
+		if ( ! $keep_percents ) {
+			if ( isset( $_POST['gpu_seller_profit'] ) && '' !== trim( (string) $_POST['gpu_seller_profit'] ) ) {
+				$pct = (float) $_POST['gpu_seller_profit'];
+				if ( $pct >= 0 && $pct <= 100 ) {
+					update_post_meta( $product_id, GPU_Products::META_SELLER_PROFIT, (string) $pct );
+				}
+			} else {
+				delete_post_meta( $product_id, GPU_Products::META_SELLER_PROFIT );
 			}
-		} else {
-			delete_post_meta( $product_id, GPU_Products::META_SELLER_PROFIT );
 		}
 
 		// Per-product VAT % (empty = inherit).
-		if ( isset( $_POST['gpu_vat'] ) && '' !== trim( (string) $_POST['gpu_vat'] ) ) {
-			$pct = (float) $_POST['gpu_vat'];
-			if ( $pct >= 0 && $pct <= 100 ) {
-				update_post_meta( $product_id, GPU_Products::META_VAT, (string) $pct );
+		if ( ! $keep_percents ) {
+			if ( isset( $_POST['gpu_vat'] ) && '' !== trim( (string) $_POST['gpu_vat'] ) ) {
+				$pct = (float) $_POST['gpu_vat'];
+				if ( $pct >= 0 && $pct <= 100 ) {
+					update_post_meta( $product_id, GPU_Products::META_VAT, (string) $pct );
+				}
+			} else {
+				delete_post_meta( $product_id, GPU_Products::META_VAT );
 			}
-		} else {
-			delete_post_meta( $product_id, GPU_Products::META_VAT );
 		}
 		// phpcs:enable
 	}
