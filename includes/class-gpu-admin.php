@@ -194,16 +194,39 @@ final class GPU_Admin {
 		}
 		check_admin_referer( 'gpu_cleanup' );
 
+		$before  = GPU_DB::table_stats();
 		$result  = GPU_DB::cleanup( true );
+		$after   = GPU_DB::table_stats();
 		$deleted = (int) $result['queue'] + (int) $result['logs'] + (int) $result['history'];
+
+		$fmt = static function ( $s ) {
+			return sprintf( '%d rows, %.2f MB', (int) ( $s['rows'] ?? 0 ), (float) ( $s['mb'] ?? 0 ) );
+		};
+
 		$message = sprintf(
 			/* translators: 1: total deleted rows, 2: queue rows, 3: log rows, 4: history rows */
-			__( 'Cleanup done — %1$d rows removed (queue %2$d, logs %3$d, history %4$d). Plugin tables optimized.', 'gold-price-updater' ),
+			__( 'Cleanup done — %1$d rows removed (queue %2$d, logs %3$d, history %4$d).', 'gold-price-updater' ),
 			$deleted,
 			(int) $result['queue'],
 			(int) $result['logs'],
 			(int) $result['history']
 		);
+		$message .= ' ' . sprintf(
+			/* translators: 1: before, 2: after */
+			__( 'Queue %1$s -> %2$s; Logs %3$s -> %4$s; History %5$s -> %6$s.', 'gold-price-updater' ),
+			$fmt( $before['queue'] ?? array() ),
+			$fmt( $after['queue'] ?? array() ),
+			$fmt( $before['logs'] ?? array() ),
+			$fmt( $after['logs'] ?? array() ),
+			$fmt( $before['history'] ?? array() ),
+			$fmt( $after['history'] ?? array() )
+		);
+
+		if ( ! empty( $result['errors'] ) ) {
+			$message .= ' ' . __( 'Errors:', 'gold-price-updater' ) . ' ' . implode( '; ', $result['errors'] );
+		} else {
+			$message .= ' ' . __( 'Plugin tables optimized.', 'gold-price-updater' );
+		}
 
 		self::redirect( array( 'gpu_msg' => rawurlencode( $message ), 'gpu_type' => 'updated' ) );
 	}
@@ -355,6 +378,9 @@ final class GPU_Admin {
 			'history_max_rows' => max( 0, (int) ( $post['gpu_history_max_rows'] ?? 500 ) ),
 			'queue_retention_days' => max( 1, (int) ( $post['gpu_queue_days'] ?? 1 ) ),
 			'queue_max_rows'   => max( 0, (int) ( $post['gpu_queue_max_rows'] ?? 500 ) ),
+			'maintenance_mode' => in_array( $post['gpu_maintenance_mode'] ?? '', array( 'auto', 'manual' ), true )
+				? sanitize_key( $post['gpu_maintenance_mode'] )
+				: 'auto',
 			'github_repo'      => preg_match( '#^[\w.-]+/[\w.-]+$#', (string) ( $post['gpu_github_repo'] ?? '' ) )
 				? sanitize_text_field( $post['gpu_github_repo'] )
 				: '',

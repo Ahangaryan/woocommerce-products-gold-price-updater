@@ -35,6 +35,19 @@ function update_option( $name, $value, $autoload = null ) {
 	return true;
 }
 
+function get_transient( $key ) {
+	return get_option( '_t_' . $key );
+}
+
+function set_transient( $key, $value, $expiration = 0 ) {
+	return update_option( '_t_' . $key, $value );
+}
+
+function delete_transient( $key ) {
+	unset( $GLOBALS['__t']['options'][ '_t_' . $key ] );
+	return true;
+}
+
 function wp_parse_args( $args, $defaults = array() ) {
 	return array_merge( (array) $defaults, (array) $args );
 }

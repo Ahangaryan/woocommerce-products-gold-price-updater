@@ -424,6 +424,34 @@ final class GPU_Queue {
 	}
 
 	/**
+	 * Remove pending/processing rows only when no sync is running.
+	 *
+	 * Used by maintenance so stale queued rows cannot pin the table size
+	 * between syncs. Returns the number of rows removed (0 when a sync is
+	 * active or the lock cannot be acquired).
+	 *
+	 * @return int
+	 */
+	public static function clear_pending_if_idle() {
+		if ( ! GPU_DB::acquire_lock( 60 ) ) {
+			return 0;
+		}
+
+		global $wpdb;
+		$table = self::table();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$before = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} WHERE status IN ('pending', 'processing')" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( "DELETE FROM {$table} WHERE status IN ('pending', 'processing')" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		GPU_DB::release_lock();
+
+		return $before;
+	}
+
+	/**
 	 * @return string Fully-qualified queue table name.
 	 */
 	private static function table() {

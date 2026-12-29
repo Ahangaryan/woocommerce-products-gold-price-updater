@@ -147,6 +147,10 @@ final class GPU_Plugin {
 	 * @return void
 	 */
 	public static function maybe_cleanup() {
+		if ( 'manual' === (string) GPU_Settings::get_setting( 'maintenance_mode', 'auto' ) ) {
+			return;
+		}
+
 		$last = (int) get_option( 'gpu_last_cleanup', 0 );
 		if ( $last > 0 && ( time() - $last ) < DAY_IN_SECONDS ) {
 			return;

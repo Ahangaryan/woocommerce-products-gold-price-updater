@@ -88,6 +88,7 @@ final class GPU_Settings {
 			'history_max_rows'       => 500,
 			'queue_retention_days'   => 1,
 			'queue_max_rows'         => 500,
+			'maintenance_mode'       => 'auto',         // auto | manual.
 			'github_repo'            => '',             // owner/name for the updater.
 		);
 	}

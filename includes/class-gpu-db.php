@@ -433,7 +433,7 @@ final class GPU_DB {
 	 *
 	 * @param bool $deep Also clear finished queue rows and OPTIMIZE the tables (admin button).
 	 *
-	 * @return array{queue: int, logs: int, history: int, optimized: list<string>}
+	 * @return array{queue: int, logs: int, history: int, optimized: list<string>, errors: list<string>}
 	 */
 	public static function cleanup( $deep = false ) {
 		$result = array(
@@ -441,15 +441,31 @@ final class GPU_DB {
 			'logs'      => 0,
 			'history'   => 0,
 			'optimized' => array(),
+			'errors'    => array(),
 		);
 
 		$result['queue']   += GPU_Queue::prune();
 		$result['logs']     = GPU_Logger::prune();
 		$result['history']  = self::history_prune();
 
+		$mode = GPU_Settings::get_setting( 'maintenance_mode', 'auto' );
+		$auto = ( 'auto' === $mode );
+
 		if ( $deep ) {
-			$result['queue']     += GPU_Queue::clear_finished();
-			$result['optimized']  = self::optimize_tables();
+			$result['queue'] += GPU_Queue::clear_finished();
+		}
+
+		// Stale pending/processing rows are never touched by the daily prune
+		// (an active sync must keep them), so clear them only when no sync is
+		// running. In manual mode the daily run skips this entirely.
+		if ( $deep || $auto ) {
+			$result['queue'] += GPU_Queue::clear_pending_if_idle();
+		}
+
+		if ( $deep ) {
+			$opt = self::optimize_tables();
+			$result['optimized'] = $opt['tables'];
+			$result['errors']    = array_merge( $result['errors'], $opt['errors'] );
 		}
 
 		update_option( 'gpu_last_cleanup', time(), false );
@@ -460,11 +476,12 @@ final class GPU_DB {
 	/**
 	 * OPTIMIZE the three plugin tables (reclaims free space after big deletes).
 	 *
-	 * @return list<string> Optimized table names.
+	 * @return array{tables: list<string>, errors: list<string>}
 	 */
 	public static function optimize_tables() {
 		global $wpdb;
 		$done   = array();
+		$errors = array();
 		$tables = array(
 			$wpdb->prefix . 'gpu_queue',
 			self::logs_table(),
@@ -473,11 +490,28 @@ final class GPU_DB {
 
 		foreach ( $tables as $table ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-			$wpdb->query( "OPTIMIZE TABLE {$table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			$done[] = $table;
+			$res = $wpdb->get_results( "OPTIMIZE TABLE {$table}", ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$ok  = true;
+			$msg = '';
+			if ( is_array( $res ) && ! empty( $res ) ) {
+				$row = $res[0];
+				$msg = isset( $row['Msg_text'] ) ? (string) $row['Msg_text'] : '';
+				if ( isset( $row['Msg_type'] ) && 'error' === strtolower( (string) $row['Msg_type'] ) ) {
+					$ok = false;
+				}
+			} elseif ( false === $res ) {
+				$ok  = false;
+				$msg = (string) $wpdb->last_error;
+			}
+
+			if ( $ok ) {
+				$done[] = $table;
+			} else {
+				$errors[] = $table . ': ' . ( '' !== $msg ? $msg : 'unknown error' );
+			}
 		}
 
-		return $done;
+		return array( 'tables' => $done, 'errors' => $errors );
 	}
 
 	/**
