@@ -15,6 +15,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 /** @var float|null           $effective */
 /** @var array<string, mixed> $source */
 /** @var array<string, int>   $counts */
+/** @var array<string, mixed> $progress */
+/** @var array<string, array{rows: int, mb: float}> $db_stats */
 /** @var array<string, mixed> $last_hist */
 /** @var list<array<string, mixed>> $history */
 /** @var list<array<string, mixed>> $logs */
@@ -32,9 +34,8 @@ $effective_price = null !== $price ? (float) $price + $buffer : null;
 
 $api_connected = ( $api['status'] ?? '' ) === 'connected';
 $has_error     = ! empty( $state['last_error'] );
-$total_products = ( $counts['total'] ?? 0 );
-$processed     = ( $counts['updated'] ?? 0 ) + ( $counts['skipped'] ?? 0 ) + ( $counts['error'] ?? 0 );
-$progress_pct  = $total_products > 0 ? round( ( $processed / $total_products ) * 100, 1 ) : 0;
+$total_products = (int) ( $counts['total'] ?? 0 );
+$progress_pct   = (float) ( $progress['percent'] ?? 0 );
 ?>
 <div class="gpu-wrap" dir="<?php echo $dir; ?>" lang="<?php echo esc_attr( get_locale() ); ?>">
 
@@ -285,6 +286,11 @@ $progress_pct  = $total_products > 0 ? round( ( $processed / $total_products ) *
 						<tr><th><?php echo GPU_Translations::e( 'Debug Mode' ); ?></th><td><label><input type="checkbox" name="gpu_debug" value="1" <?php checked( ! empty( $settings['debug'] ) ); ?>> <?php echo GPU_Translations::e( 'Show response details in logs' ); ?></label></td></tr>
 						<tr><th><?php echo GPU_Translations::e( 'Logging' ); ?></th><td><label><input type="checkbox" name="gpu_logging" value="1" <?php checked( ! empty( $settings['logging_enabled'] ) ); ?>> <?php echo GPU_Translations::e( 'Enable activity logging' ); ?></label></td></tr>
 						<tr><th><?php echo GPU_Translations::e( 'Log Retention' ); ?></th><td><input type="number" min="1" name="gpu_log_days" value="<?php echo esc_attr( $settings['log_retention_days'] ); ?>"><span class="description"><?php echo GPU_Translations::e( 'Days to keep log entries.' ); ?></span></td></tr>
+						<tr><th><?php echo GPU_Translations::e( 'Log Max Rows' ); ?></th><td><input type="number" min="0" name="gpu_log_max_rows" value="<?php echo esc_attr( $settings['log_max_rows'] ); ?>"><span class="description"><?php echo GPU_Translations::e( 'Maximum log rows to keep (0 = no limit).' ); ?></span></td></tr>
+						<tr><th><?php echo GPU_Translations::e( 'Sync History Retention' ); ?></th><td><input type="number" min="1" name="gpu_history_days" value="<?php echo esc_attr( $settings['history_retention_days'] ); ?>"><span class="description"><?php echo GPU_Translations::e( 'Days to keep sync history rows.' ); ?></span></td></tr>
+						<tr><th><?php echo GPU_Translations::e( 'Sync History Max Rows' ); ?></th><td><input type="number" min="0" name="gpu_history_max_rows" value="<?php echo esc_attr( $settings['history_max_rows'] ); ?>"><span class="description"><?php echo GPU_Translations::e( 'Maximum sync history rows to keep (0 = no limit).' ); ?></span></td></tr>
+						<tr><th><?php echo GPU_Translations::e( 'Queue Retention' ); ?></th><td><input type="number" min="1" name="gpu_queue_days" value="<?php echo esc_attr( $settings['queue_retention_days'] ); ?>"><span class="description"><?php echo GPU_Translations::e( 'Days to keep finished queue rows.' ); ?></span></td></tr>
+						<tr><th><?php echo GPU_Translations::e( 'Queue Max Rows' ); ?></th><td><input type="number" min="0" name="gpu_queue_max_rows" value="<?php echo esc_attr( $settings['queue_max_rows'] ); ?>"><span class="description"><?php echo GPU_Translations::e( 'Maximum finished queue rows to keep (0 = no limit).' ); ?></span></td></tr>
 						<tr><th><?php echo GPU_Translations::e( 'Email on Failure' ); ?></th><td><label><input type="checkbox" name="gpu_email_on_error" value="1" <?php checked( ! empty( $settings['email_on_error'] ) ); ?>> <?php echo GPU_Translations::e( 'Send email after repeated sync failures' ); ?></label></td></tr>
 						<tr><th><?php echo GPU_Translations::e( 'Email Recipient' ); ?></th><td><input type="email" name="gpu_error_email" value="<?php echo esc_attr( $settings['error_email'] ); ?>" placeholder="<?php echo esc_attr( get_option( 'admin_email' ) ); ?>"></td></tr>
 						<tr><th><?php echo GPU_Translations::e( 'GitHub Repo' ); ?></th><td><input type="text" name="gpu_github_repo" value="<?php echo esc_attr( $settings['github_repo'] ); ?>" placeholder="user/plugin-repo"><span class="description"><?php echo GPU_Translations::e( 'For automatic plugin updates.' ); ?></span></td></tr>
@@ -297,6 +303,25 @@ $progress_pct  = $total_products > 0 ? round( ( $processed / $total_products ) *
 			<button type="submit" name="gpu_save" class="gpu-btn gpu-btn-primary">💾 <?php echo GPU_Translations::e( 'Save Settings' ); ?></button>
 		</div>
 	</form>
+
+	<!-- Database Maintenance -->
+	<div class="gpu-settings-section" style="margin-top:24px">
+		<div class="gpu-section-header"><span class="gpu-section-title"><span class="gpu-section-icon">🧹</span> <?php echo GPU_Translations::e( 'Database Maintenance' ); ?></span></div>
+		<div class="gpu-section-body">
+			<table class="gpu-table">
+				<thead><tr><th><?php echo GPU_Translations::e( 'Table' ); ?></th><th><?php echo GPU_Translations::e( 'Rows' ); ?></th><th><?php echo GPU_Translations::e( 'Size (MB)' ); ?></th></tr></thead>
+				<tbody>
+					<tr><td><?php echo GPU_Translations::e( 'Queue' ); ?></td><td><?php echo (int) ( $db_stats['queue']['rows'] ?? 0 ); ?></td><td><?php echo esc_html( number_format_i18n( (float) ( $db_stats['queue']['mb'] ?? 0 ), 2 ) ); ?></td></tr>
+					<tr><td><?php echo GPU_Translations::e( 'Logs' ); ?></td><td><?php echo (int) ( $db_stats['logs']['rows'] ?? 0 ); ?></td><td><?php echo esc_html( number_format_i18n( (float) ( $db_stats['logs']['mb'] ?? 0 ), 2 ) ); ?></td></tr>
+					<tr><td><?php echo GPU_Translations::e( 'Sync History' ); ?></td><td><?php echo (int) ( $db_stats['history']['rows'] ?? 0 ); ?></td><td><?php echo esc_html( number_format_i18n( (float) ( $db_stats['history']['mb'] ?? 0 ), 2 ) ); ?></td></tr>
+				</tbody>
+			</table>
+			<p style="margin-top:16px">
+				<a class="gpu-btn gpu-btn-danger" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=gpu_cleanup' ), 'gpu_cleanup' ) ); ?>" onclick="return confirm('<?php echo esc_js( GPU_Translations::t( 'Remove old plugin data, clear finished queue rows and optimize the plugin tables? This cannot be undone.' ) ); ?>');">🧹 <?php echo GPU_Translations::e( 'Cleanup & Optimize' ); ?></a>
+			</p>
+			<p class="description"><?php echo GPU_Translations::e( 'Applies the retention settings above, removes duplicate no-change history rows, clears finished queue rows and optimizes only the plugin tables.' ); ?></p>
+		</div>
+	</div>
 
 	<!-- Sync History -->
 	<?php if ( ! empty( $history ) ) : ?>

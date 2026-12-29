@@ -212,6 +212,11 @@ class Fake_WPDB {
 		return 1;
 	}
 
+	public function delete( $table, $where, $where_format = array() ) {
+		$this->queries[] = 'DELETE FROM ' . $table;
+		return 1;
+	}
+
 	public function get_charset_collate() {
 		return '';
 	}
@@ -293,6 +298,20 @@ $insert = last_multirow_insert();
 check( 'fill uses a multi-row INSERT', false !== $insert && 2 === preg_match_all( "/\(\d+, \d+, 'pending'\)/", $insert ) );
 check( 'fill arms the frontload signal', 2 === (int) GPU_Settings::state_get( 'queue_pending', 0 ) );
 
+// Fill must start from an empty queue so old finished rows never accumulate
+// (that was what pinned the progress bar at ~70%).
+$truncate_at = -1;
+$insert_at   = -1;
+foreach ( $GLOBALS['wpdb']->queries as $i => $q ) {
+	if ( false !== strpos( $q, 'TRUNCATE TABLE wp_gpu_queue' ) ) {
+		$truncate_at = $i;
+	}
+	if ( 0 === strpos( $q, 'INSERT INTO wp_gpu_queue' ) ) {
+		$insert_at = $i;
+	}
+}
+check( 'fill clears the previous queue before inserting', $truncate_at >= 0 && $insert_at > $truncate_at );
+
 // 4) Force sync — reprices even when the price did not move.
 $GLOBALS['wpdb']->get_col_queue = array( array( 11, 22 ), array(), array() );
 $r                              = GPU_Sync::run( 'cron', true );
@@ -313,6 +332,7 @@ $GLOBALS['wpdb']->get_col_queue = array( array( 11, 22 ), array(), array() );
 GPU_Sync::realtime_tick();
 check( 'realtime tick keeps the price', 5100000.0 === (float) GPU_Settings::state_get( 'api_price', 0 ) );
 check( 'realtime tick unchanged → fast path (fill not reached)', 3 === count( $GLOBALS['wpdb']->get_col_queue ) );
+check( 'realtime tick unchanged → no new history row kept', count( queries_matching( '/DELETE FROM wp_gpu_sync_history/' ) ) >= 1 );
 
 // 7) run_ticks() on an empty queue never touches the lock.
 $q0 = count( $GLOBALS['wpdb']->queries );

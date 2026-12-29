@@ -19,6 +19,7 @@ delete_option( 'gpu_state' );
 delete_option( 'gpu_api_status' );
 delete_option( 'gpu_admin_notice' );
 delete_option( 'gpu_db_version' );
+delete_option( 'gpu_last_cleanup' );
 delete_transient( 'gpu_lock_taken_at' );
 delete_transient( 'gpu_gh_release' );
 

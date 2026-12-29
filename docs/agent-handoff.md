@@ -140,8 +140,18 @@ converted to grams; variations fall back to their parent).
   apart) and `GPU_Plugin::maybe_frontload_queue()` on `wp_loaded`, which
   drains one tick per non-AJAX/REST/cron request while pending rows remain
   (armed via the `queue_pending` state signal).
-- `fill()` inserts queue rows with one multi-row `INSERT` per 200 products
-  (not one query per product).
+- `fill()` truncates the queue first, de-duplicates the IDs, then inserts
+  with one multi-row `INSERT` per 200 products (not one query per product).
+  Finished rows of the current sync stay so the dashboard reaches 100%,
+  then disappear on the next fill / retention cleanup.
+- **Unchanged prices** update one `no_change` history row in place and write
+  no logs (a per-minute poll used to add 1,440 history rows/day).
+- Daily, throttled `GPU_DB::cleanup( false )` applies retention
+  (`log_retention_days`/`log_max_rows`, `history_retention_days`/
+  `history_max_rows`, `queue_retention_days`/`queue_max_rows`). The admin
+  **Cleanup & Optimize** button runs `cleanup( true )` (also clears finished
+  queue rows and OPTIMIZEs the three plugin tables only).
+  See `docs/maintenance.md` for the production runbook.
 - Each tick processes at most `batch_size` items and 20s of wall time, inside
   the sync lock; stale `processing` rows (>10 min) are re-claimed
   automatically.
@@ -152,8 +162,8 @@ converted to grams; variations fall back to their parent).
 
 Provider-agnostic: URL + auth method (`none|header|bearer|query|basic`) +
 request method + JSON path + price unit + currency + timeout. Presets:
-`custom`, `pie` (this repo's engine, `/api/v1/prices/gold_18k` with
-`X-API-Key`), `tgju` (`data.0.p`, Rial). New providers: add a preset via the
+`custom`, `pie` (this repo's engine, `https://price.aradev.ir/public/api/v1/prices/gold_18k`
+with `X-API-Key`), `tgju` (`data.0.p`, Rial). New providers: add a preset via the
 `gpu_api_providers` filter and a parser branch in `GPU_Api_Providers::parse()`
 — nothing else switches on provider names.
 

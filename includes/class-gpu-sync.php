@@ -35,7 +35,7 @@ final class GPU_Sync {
 		}
 
 		try {
-			$sync_id = GPU_DB::history_start( $source );			GPU_Logger::info( 'sync_start', 'Sync started', array( 'sync_id' => $sync_id, 'source' => $source ) );
+			$sync_id = GPU_DB::history_start( $source );
 
 			// 1. Resolve the base price by mode.
 			$mode    = (string) GPU_Settings::get_setting( 'price_mode', 'fallback' );
@@ -118,31 +118,28 @@ final class GPU_Sync {
 				$queued = GPU_Queue::fill( $sync_id );
 			}
 
-			GPU_DB::history_finish(
-				$sync_id,
-				array(
-					'gold_price'      => $base_price,
-					'buffer_amount'   => (float) GPU_Settings::get_setting( 'buffer', 0 ),
-					'effective_price' => $base_price + (float) GPU_Settings::get_setting( 'buffer', 0 ),
-					'products_total'  => $queued,
-					'status'          => $price_changed ? 'queued' : 'no_change',
-					'message'         => $price_changed
-						? 'Queued ' . $queued . ' product(s) for background update.'
-						: 'Gold price unchanged — product prices left as-is.',
-				)
-			);
-
-			GPU_Logger::info(
-				$price_changed ? 'sync_queued' : 'sync_no_change',
-				$price_changed ? 'Products queued' : 'Price unchanged — skipped product updates',
-				array( 'sync_id' => $sync_id, 'queued' => $queued )
-			);
-			if ( $used_manual_fallback ) {
-				GPU_Logger::warning( 'manual_fallback', 'API failed — manual price used for this sync.', array( 'sync_id' => $sync_id ) );
-			}
-			GPU_Logger::flush();
+			$buffer          = (float) GPU_Settings::get_setting( 'buffer', 0 );
+			$effective_price = $base_price + $buffer;
 
 			if ( ! $price_changed ) {
+				// Unchanged poll: do NOT add a history row or log lines per poll
+				// (the realtime poller runs every minute — 1,440 rows/day).
+				// Drop the running row and update the single no_change row.
+				GPU_DB::history_delete( $sync_id );
+				GPU_DB::history_touch_no_change(
+					array(
+						'source'          => $source,
+						'gold_price'      => $base_price,
+						'buffer_amount'   => $buffer,
+						'effective_price' => $effective_price,
+						'message'         => 'Gold price unchanged — product prices left as-is.',
+					)
+				);
+				if ( $used_manual_fallback ) {
+					GPU_Logger::warning( 'manual_fallback', 'API failed — manual price used for this sync.', array( 'sync_id' => $sync_id ) );
+				}
+				GPU_Logger::flush();
+
 				return array(
 					'ok'      => true,
 					'message' => __( 'Gold price unchanged — products already up to date.', 'gold-price-updater' ),
@@ -150,6 +147,28 @@ final class GPU_Sync {
 					'queued'  => 0,
 				);
 			}
+
+			GPU_DB::history_finish(
+				$sync_id,
+				array(
+					'gold_price'      => $base_price,
+					'buffer_amount'   => $buffer,
+					'effective_price' => $effective_price,
+					'products_total'  => $queued,
+					'status'          => 'queued',
+					'message'         => 'Queued ' . $queued . ' product(s) for background update.',
+				)
+			);
+
+			GPU_Logger::info(
+				'sync_queued',
+				'Products queued',
+				array( 'sync_id' => $sync_id, 'queued' => $queued )
+			);
+			if ( $used_manual_fallback ) {
+				GPU_Logger::warning( 'manual_fallback', 'API failed — manual price used for this sync.', array( 'sync_id' => $sync_id ) );
+			}
+			GPU_Logger::flush();
 
 			/*
 			 * Front-load the queue: process as much as possible inside THIS

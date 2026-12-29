@@ -270,7 +270,7 @@ final class GPU_DB {
 	}
 
 	/**
-	 * Recent history rows for the admin page.
+	 * Most recent history rows for the admin page.
 	 *
 	 * @param int $limit
 	 *
@@ -303,21 +303,206 @@ final class GPU_DB {
 	}
 
 	/**
-	 * Prune history rows older than the retention window (cron).
+	 * Delete one history row (used to drop the running placeholder row of a
+	 * no-change poll).
 	 *
-	 * @return void
+	 * @param int $id
+	 *
+	 * @return bool
+	 */
+	public static function history_delete( $id ) {
+		global $wpdb;
+
+		if ( (int) $id <= 0 ) {
+			return false;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		return (bool) $wpdb->delete( self::history_table(), array( 'id' => (int) $id ), array( '%d' ) );
+	}
+
+	/**
+	 * Record an unchanged poll without growing the table: the newest
+	 * `no_change` row is updated in place, or one row is created if none
+	 * exists yet. Realtime polls every minute used to add 1,440 rows/day.
+	 *
+	 * @param array<string, mixed> $data source, gold_price, buffer_amount, effective_price, message.
+	 *
+	 * @return int Row id.
+	 */
+	public static function history_touch_no_change( array $data ) {
+		global $wpdb;
+		$table = self::history_table();
+		$now   = time();
+
+		$payload = array(
+			'started_at'      => $now,
+			'finished_at'     => $now,
+			'source'          => sanitize_key( (string) ( $data['source'] ?? 'api' ) ),
+			'gold_price'      => $data['gold_price'] ?? null,
+			'buffer_amount'   => $data['buffer_amount'] ?? 0,
+			'effective_price' => $data['effective_price'] ?? null,
+			'products_total'  => 0,
+			'status'          => 'no_change',
+			'message'         => (string) ( $data['message'] ?? '' ),
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$row = $wpdb->get_row( "SELECT id FROM {$table} WHERE status = 'no_change' ORDER BY id DESC LIMIT 1", ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		if ( $row ) {
+			$id = (int) $row['id'];
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->update(
+				$table,
+				$payload,
+				array( 'id' => $id ),
+				array( '%d', '%d', '%s', '%f', '%f', '%f', '%d', '%s', '%s' ),
+				array( '%d' )
+			);
+
+			return $id;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->insert( $table, $payload, array( '%d', '%d', '%s', '%f', '%f', '%f', '%d', '%s', '%s' ) );
+
+		return (int) $wpdb->insert_id;
+	}
+
+	/**
+	 * Prune history rows older than the retention window, collapse repeated
+	 * `no_change` rows to the newest one and enforce the row cap.
+	 *
+	 * @return int Deleted rows.
 	 */
 	public static function history_prune() {
 		global $wpdb;
-		$days = max( 1, (int) GPU_Settings::get_setting( 'log_retention_days', 30 ) );
 		$table = self::history_table();
+		$days  = max( 1, (int) GPU_Settings::get_setting( 'history_retention_days', 30 ) );
+		$deleted = 0;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query(
+		$deleted += (int) $wpdb->query(
 			$wpdb->prepare(
 				"DELETE FROM {$table} WHERE started_at < %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				time() - $days * DAY_IN_SECONDS
 			)
 		);
+
+		// Keep only the newest unchanged-poll row (older polls added nothing).
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$latest_nc = (int) $wpdb->get_var( "SELECT id FROM {$table} WHERE status = 'no_change' ORDER BY id DESC LIMIT 1" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( $latest_nc > 0 ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$deleted += (int) $wpdb->query(
+				$wpdb->prepare(
+					"DELETE FROM {$table} WHERE status = 'no_change' AND id < %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					$latest_nc
+				)
+			);
+		}
+
+		$max_rows = max( 0, (int) GPU_Settings::get_setting( 'history_max_rows', 500 ) );
+		if ( $max_rows > 0 ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$keep_from = (int) $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT id FROM {$table} ORDER BY id DESC LIMIT 1 OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					max( 0, $max_rows - 1 )
+				)
+			);
+			if ( $keep_from > 0 ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$deleted += (int) $wpdb->query(
+					$wpdb->prepare(
+						"DELETE FROM {$table} WHERE id < %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+						$keep_from
+					)
+				);
+			}
+		}
+
+		return $deleted;
+	}
+
+	// ------------------------------------------------------------- maintenance
+
+	/**
+	 * Run the retention policy on every plugin table.
+	 *
+	 * @param bool $deep Also clear finished queue rows and OPTIMIZE the tables (admin button).
+	 *
+	 * @return array{queue: int, logs: int, history: int, optimized: list<string>}
+	 */
+	public static function cleanup( $deep = false ) {
+		$result = array(
+			'queue'     => 0,
+			'logs'      => 0,
+			'history'   => 0,
+			'optimized' => array(),
+		);
+
+		$result['queue']   += GPU_Queue::prune();
+		$result['logs']     = GPU_Logger::prune();
+		$result['history']  = self::history_prune();
+
+		if ( $deep ) {
+			$result['queue']     += GPU_Queue::clear_finished();
+			$result['optimized']  = self::optimize_tables();
+		}
+
+		update_option( 'gpu_last_cleanup', time(), false );
+
+		return $result;
+	}
+
+	/**
+	 * OPTIMIZE the three plugin tables (reclaims free space after big deletes).
+	 *
+	 * @return list<string> Optimized table names.
+	 */
+	public static function optimize_tables() {
+		global $wpdb;
+		$done   = array();
+		$tables = array(
+			$wpdb->prefix . 'gpu_queue',
+			self::logs_table(),
+			self::history_table(),
+		);
+
+		foreach ( $tables as $table ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->query( "OPTIMIZE TABLE {$table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$done[] = $table;
+		}
+
+		return $done;
+	}
+
+	/**
+	 * Row counts and sizes of the plugin tables (for the maintenance panel).
+	 *
+	 * @return array<string, array{rows: int, mb: float}>
+	 */
+	public static function table_stats() {
+		global $wpdb;
+		$tables = array(
+			'queue'   => $wpdb->prefix . 'gpu_queue',
+			'logs'    => self::logs_table(),
+			'history' => self::history_table(),
+		);
+		$stats = array();
+
+		foreach ( $tables as $key => $table ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$row = $wpdb->get_row( $wpdb->prepare( 'SHOW TABLE STATUS LIKE %s', $table ), ARRAY_A );
+			$stats[ $key ] = array(
+				'rows' => isset( $row['Rows'] ) ? (int) $row['Rows'] : 0,
+				'mb'   => isset( $row['Data_length'] ) ? round( ( (float) $row['Data_length'] + (float) ( $row['Index_length'] ?? 0 ) ) / 1048576, 2 ) : 0.0,
+			);
+		}
+
+		return $stats;
 	}
 }

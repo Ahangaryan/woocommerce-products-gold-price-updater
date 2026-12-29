@@ -4,6 +4,28 @@ All notable changes to Gold Price Updater for WooCommerce are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] — 2026-12-29
+
+### Fixed
+- **Progress bar stuck below 100%**: `GPU_Queue::fill()` never cleared the
+  previous sync's rows, and the dashboard divided finished rows by every row
+  ever inserted. The queue now starts clean on each fill (no duplicate
+  `product_id` rows) and progress is clamped to 0–100% of the current batch.
+- **Unbounded table growth**: `GPU_Logger::prune()` and
+  `GPU_DB::history_prune()` existed but were never called. A daily,
+  throttled maintenance pass now applies the retention policy.
+- **Realtime polls flooded the history and log tables**: every unchanged
+  poll added a `no_change` history row and log lines (1,440 rows/day).
+  Unchanged polls now update one `no_change` row in place and write no logs.
+
+### Added
+- **Retention settings** (Advanced): days + max rows for logs, sync history
+  and the queue table.
+- **Database Maintenance panel**: plugin table row/size counters and a
+  confirmed **Cleanup & Optimize** button that applies retention, collapses
+  duplicate `no_change` history rows, clears finished queue rows and runs
+  `OPTIMIZE TABLE` on the plugin tables only.
+
 ## [1.4.0] — 2026-11-15
 
 ### Added

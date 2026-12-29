@@ -23,6 +23,7 @@ final class GPU_Admin {
 		add_action( 'admin_post_gpu_sync_now', array( __CLASS__, 'handle_sync_now' ) );
 		add_action( 'admin_post_gpu_test_api', array( __CLASS__, 'handle_test_api' ) );
 		add_action( 'admin_post_gpu_force_sync', array( __CLASS__, 'handle_force_sync' ) );
+		add_action( 'admin_post_gpu_cleanup', array( __CLASS__, 'handle_cleanup' ) );
 		add_action( 'wp_ajax_gpu_progress', array( __CLASS__, 'ajax_progress' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'sticky_notices' ) );
 	}
@@ -182,6 +183,32 @@ final class GPU_Admin {
 	}
 
 	/**
+	 * Cleanup + optimize (admin button): prune old rows, clear finished queue
+	 * rows and OPTIMIZE the plugin tables. Confirmed on the page + nonced.
+	 *
+	 * @return void
+	 */
+	public static function handle_cleanup() {
+		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+			wp_die( esc_html__( 'Permission denied.', 'gold-price-updater' ) );
+		}
+		check_admin_referer( 'gpu_cleanup' );
+
+		$result  = GPU_DB::cleanup( true );
+		$deleted = (int) $result['queue'] + (int) $result['logs'] + (int) $result['history'];
+		$message = sprintf(
+			/* translators: 1: total deleted rows, 2: queue rows, 3: log rows, 4: history rows */
+			__( 'Cleanup done — %1$d rows removed (queue %2$d, logs %3$d, history %4$d). Plugin tables optimized.', 'gold-price-updater' ),
+			$deleted,
+			(int) $result['queue'],
+			(int) $result['logs'],
+			(int) $result['history']
+		);
+
+		self::redirect( array( 'gpu_msg' => rawurlencode( $message ), 'gpu_type' => 'updated' ) );
+	}
+
+	/**
 	 * AJAX progress for the dashboard queue bar.
 	 *
 	 * @return void
@@ -193,17 +220,7 @@ final class GPU_Admin {
 			wp_send_json_error( array( 'message' => 'Permission denied.' ), 403 );
 		}
 
-		$counts = GPU_Queue::counts();
-		$done   = $counts['updated'] + $counts['skipped'] + $counts['error'];
-		$total  = max( $counts['total'], 1 );
-
-		wp_send_json_success(
-			array(
-				'counts'  => $counts,
-				'percent' => round( ( $done / $total ) * 100, 1 ),
-				'running' => $counts['pending'] > 0 || $counts['processing'] > 0,
-			)
-		);
+		wp_send_json_success( GPU_Queue::progress() );
 	}
 
 	/**
@@ -250,7 +267,9 @@ final class GPU_Admin {
 		$api       = GPU_Settings::api_status();
 		$effective = GPU_Gold_Price_Service::effective_price();
 		$source    = GPU_Gold_Price_Service::current_with_source();
-		$counts    = GPU_Queue::counts();
+		$progress  = GPU_Queue::progress();
+		$counts    = $progress['counts'];
+		$db_stats  = GPU_DB::table_stats();
 		$last_hist = GPU_DB::history_last();
 		$history   = GPU_DB::history_recent( 10 );
 		$logs      = GPU_Logger::recent( 30 );
@@ -331,6 +350,11 @@ final class GPU_Admin {
 			'debug'            => empty( $post['gpu_debug'] ) ? 0 : 1,
 			'logging_enabled'  => empty( $post['gpu_logging'] ) ? 0 : 1,
 			'log_retention_days' => max( 1, (int) ( $post['gpu_log_days'] ?? 30 ) ),
+			'log_max_rows'     => max( 0, (int) ( $post['gpu_log_max_rows'] ?? 5000 ) ),
+			'history_retention_days' => max( 1, (int) ( $post['gpu_history_days'] ?? 30 ) ),
+			'history_max_rows' => max( 0, (int) ( $post['gpu_history_max_rows'] ?? 500 ) ),
+			'queue_retention_days' => max( 1, (int) ( $post['gpu_queue_days'] ?? 1 ) ),
+			'queue_max_rows'   => max( 0, (int) ( $post['gpu_queue_max_rows'] ?? 500 ) ),
 			'github_repo'      => preg_match( '#^[\w.-]+/[\w.-]+$#', (string) ( $post['gpu_github_repo'] ?? '' ) )
 				? sanitize_text_field( $post['gpu_github_repo'] )
 				: '',

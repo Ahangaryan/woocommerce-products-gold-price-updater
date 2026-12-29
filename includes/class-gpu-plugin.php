@@ -48,6 +48,10 @@ final class GPU_Plugin {
 		// Process queue on every admin page load (WP-Cron safety net).
 		add_action( 'admin_init', array( __CLASS__, 'maybe_process_queue' ) );
 
+		// Daily retention cleanup (throttled; also runs on the sync cron).
+		add_action( 'admin_init', array( __CLASS__, 'maybe_cleanup' ) );
+		add_action( self::CRON_HOOK, array( __CLASS__, 'maybe_cleanup' ), 20 );
+
 		// Front-load pending queue ticks into every request (frontend included):
 		// keeps gold-price changes spreading to the catalog even when WP-Cron
 		// is starved or the site has no traffic, with a per-request guard so
@@ -135,6 +139,20 @@ final class GPU_Plugin {
 		);
 
 		return $schedules;
+	}
+
+	/**
+	 * Run the table retention policy at most once per day.
+	 *
+	 * @return void
+	 */
+	public static function maybe_cleanup() {
+		$last = (int) get_option( 'gpu_last_cleanup', 0 );
+		if ( $last > 0 && ( time() - $last ) < DAY_IN_SECONDS ) {
+			return;
+		}
+
+		GPU_DB::cleanup( false );
 	}
 
 	/**

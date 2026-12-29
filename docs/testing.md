@@ -1,5 +1,13 @@
 # Testing
 
+## Database retention / progress (smoke)
+
+`tests/smoke-database-retention.php` (no WordPress, fake wpdb):
+
+```bash
+php tests/smoke-database-retention.php   # progress clamp, prune, cleanup, throttle
+```
+
 ## Elementor dynamic tags (smoke)
 
 `tests/smoke-elementor-tags.php` (inside the plugin, no PHPUnit needed):

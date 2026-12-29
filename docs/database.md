@@ -15,9 +15,11 @@ One row per product/variation per sync.
 | claimed_at | BIGINT NULL | set on atomic claim; >10 min old ⇒ reclaimed |
 | finished_at | BIGINT NULL | |
 
-Indexes: `sync_id`, `status`, `product_id`. Finished rows are deleted after
-each sync (`clear_finished`) so the table stays small; a full clear happens
-on abort.
+Indexes: `sync_id`, `status`, `product_id`. `fill()` truncates the table
+before inserting the new batch (one row per product/variation, no duplicates)
+so old finished rows never pile up and the progress bar only counts the
+current sync. Finished rows stay until the next fill or the retention cleanup
+(`queue_retention_days` + `queue_max_rows`).
 
 ### `wp_gpu_logs`
 
@@ -30,7 +32,9 @@ on abort.
 | context | LONGTEXT NULL | JSON (secret keys masked) |
 | create_at | BIGINT | unix time |
 
-Indexes: `level`, `create_at`. Pruned by `log_retention_days` on every cron.
+Indexes: `level`, `create_at`. Pruned by `log_retention_days` and
+`log_max_rows` through the daily maintenance pass. Unchanged realtime polls
+write no log lines.
 
 ### `wp_gpu_sync_history`
 
@@ -44,7 +48,17 @@ Indexes: `level`, `create_at`. Pruned by `log_retention_days` on every cron.
 | status | VARCHAR(20) — running / queued / completed / failed |
 | message | TEXT NULL |
 
-Indexes: `started_at`, `status`. Pruned with the same retention window.
+Indexes: `started_at`, `status`. Pruned by `history_retention_days` and
+`history_max_rows`. Repeated `no_change` polls update a single row in place
+instead of adding a row per poll, and cleanup collapses duplicates to one.
+
+### Maintenance
+
+`GPU_DB::cleanup( $deep )` runs the retention policy on the three plugin
+tables (daily, throttled). `$deep = true` (admin → Database Maintenance →
+Cleanup & Optimize) also clears finished queue rows and runs `OPTIMIZE TABLE`
+on the plugin tables only. It never touches posts, postmeta or other plugins'
+tables.
 
 ## Options
 

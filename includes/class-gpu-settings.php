@@ -83,6 +83,11 @@ final class GPU_Settings {
 			'debug'                  => 0,
 			'logging_enabled'        => 1,
 			'log_retention_days'     => 30,
+			'log_max_rows'           => 5000,
+			'history_retention_days' => 30,
+			'history_max_rows'       => 500,
+			'queue_retention_days'   => 1,
+			'queue_max_rows'         => 500,
 			'github_repo'            => '',             // owner/name for the updater.
 		);
 	}

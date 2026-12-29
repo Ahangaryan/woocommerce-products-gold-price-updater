@@ -55,7 +55,18 @@ final class GPU_Queue {
 			// Add variations for variable parents.
 			$ids = array_merge( $ids, GPU_Products::variation_ids( $parents ) );
 			$offset += $batch;
-		} while ( count( $parents ) === $batch );		foreach ( array_chunk( $ids, 200 ) as $chunk ) {
+		} while ( count( $parents ) === $batch );
+
+		// A fill always starts a new batch: drop every row left from earlier
+		// syncs (finished rows included). Without this the table keeps growing
+		// forever and the progress bar counts old rows as part of the current
+		// sync, so it never reaches 100%.
+		self::clear_all();
+
+		// One row per product/variation — never insert duplicates.
+		$ids = array_values( array_unique( array_map( 'intval', $ids ) ) );
+
+		foreach ( array_chunk( $ids, 200 ) as $chunk ) {
 			$values     = array();
 			$placeholders = array();
 
@@ -311,16 +322,92 @@ final class GPU_Queue {
 	}
 
 	/**
+	 * Progress of the current queue (0–100%, clamped).
+	 *
+	 * @return array{counts: array<string,int>, percent: float, running: bool}
+	 */
+	public static function progress() {
+		$counts = self::counts();
+		$done   = $counts['updated'] + $counts['skipped'] + $counts['error'];
+		$total  = max( 0, $counts['total'] );
+		$pct    = $total > 0 ? min( 100.0, round( ( $done / $total ) * 100, 1 ) ) : 0.0;
+
+		return array(
+			'counts'  => $counts,
+			'percent' => $pct,
+			'running' => $counts['pending'] > 0 || $counts['processing'] > 0,
+		);
+	}
+
+	/**
 	 * Drop finished items (keeps the table tiny between syncs).
 	 *
-	 * @return void
+	 * @return int Deleted rows.
 	 */
 	public static function clear_finished() {
 		global $wpdb;
 		$table = self::table();
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DELETE FROM {$table} WHERE status != 'pending'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (int) $wpdb->query( "DELETE FROM {$table} WHERE status != 'pending'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+	}
+
+	/**
+	 * Prune old finished queue rows and enforce a row cap.
+	 *
+	 * Pending/processing rows are never deleted, so an active sync is safe.
+	 *
+	 * @param int|null $days     Keep finished rows newer than this many days (null = setting).
+	 * @param int|null $max_rows Keep at most this many finished rows (null = setting).
+	 *
+	 * @return int Deleted rows.
+	 */
+	public static function prune( $days = null, $max_rows = null ) {
+		global $wpdb;
+		$table = self::table();
+
+		if ( null === $days ) {
+			$days = (int) GPU_Settings::get_setting( 'queue_retention_days', 7 );
+		}
+		if ( null === $max_rows ) {
+			$max_rows = (int) GPU_Settings::get_setting( 'queue_max_rows', 500 );
+		}
+
+		$deleted = 0;
+		$days    = max( 0, (int) $days );
+
+		if ( $days > 0 ) {
+			$cutoff = time() - $days * DAY_IN_SECONDS;
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$deleted += (int) $wpdb->query(
+				$wpdb->prepare(
+					"DELETE FROM {$table} WHERE status != 'pending' AND finished_at IS NOT NULL AND finished_at < %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					$cutoff
+				)
+			);
+		}
+
+		$max_rows = max( 0, (int) $max_rows );
+		if ( $max_rows > 0 ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$keep_from = (int) $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT id FROM {$table} WHERE status != 'pending' ORDER BY id DESC LIMIT 1 OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					max( 0, $max_rows - 1 )
+				)
+			);
+			if ( $keep_from > 0 ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$deleted += (int) $wpdb->query(
+					$wpdb->prepare(
+						"DELETE FROM {$table} WHERE status != 'pending' AND id < %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+						$keep_from
+					)
+				);
+			}
+		}
+
+		return $deleted;
 	}
 
 	/**

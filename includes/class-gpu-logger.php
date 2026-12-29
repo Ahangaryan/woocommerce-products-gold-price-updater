@@ -95,21 +95,45 @@ final class GPU_Logger {
 	}
 
 	/**
-	 * Remove old rows (called from cron).
+	 * Remove old rows and enforce the row cap (called from maintenance).
 	 *
-	 * @return void
+	 * @return int Deleted rows.
 	 */
 	public static function prune() {
 		global $wpdb;
-		$days = max( 1, (int) GPU_Settings::get_setting( 'log_retention_days', 30 ) );
+		$days  = max( 1, (int) GPU_Settings::get_setting( 'log_retention_days', 30 ) );
 		$table = GPU_DB::logs_table();
+		$deleted = 0;
+
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query(
+		$deleted += (int) $wpdb->query(
 			$wpdb->prepare(
 				"DELETE FROM {$table} WHERE create_at < %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				time() - $days * DAY_IN_SECONDS
 			)
 		);
+
+		$max_rows = max( 0, (int) GPU_Settings::get_setting( 'log_max_rows', 5000 ) );
+		if ( $max_rows > 0 ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$keep_from = (int) $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT id FROM {$table} ORDER BY id DESC LIMIT 1 OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					max( 0, $max_rows - 1 )
+				)
+			);
+			if ( $keep_from > 0 ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$deleted += (int) $wpdb->query(
+					$wpdb->prepare(
+						"DELETE FROM {$table} WHERE id < %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+						$keep_from
+					)
+				);
+			}
+		}
+
+		return $deleted;
 	}
 
 	/**
