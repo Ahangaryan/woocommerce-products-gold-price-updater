@@ -30,6 +30,13 @@ final class GPU_Sync {
 	 * @return array{ok: bool, message: string, sync_id?: int, queued?: int}
 	 */
 	public static function run( $source = 'cron', $force = false ) {
+		// Throttled daily maintenance (also clears stale pending rows when idle).
+		// Runs before the sync lock is taken so stale queue rows are removed
+		// even when WP-Cron is stuck and only realtime/manual syncs fire.
+		if ( class_exists( 'GPU_Plugin' ) ) {
+			GPU_Plugin::maybe_cleanup();
+		}
+
 		if ( ! GPU_DB::acquire_lock( (int) GPU_Settings::get_setting( 'lock_timeout', 300 ) ) ) {
 			return array( 'ok' => false, 'message' => __( 'Another sync is already running.', 'gold-price-updater' ) );
 		}

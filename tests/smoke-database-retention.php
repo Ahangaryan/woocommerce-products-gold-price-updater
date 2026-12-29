@@ -99,9 +99,17 @@ class Fake_WPDB_Retention {
 		return $sql;
 	}
 
+	private $seen_sql = array();
+
 	public function query( $sql ) {
 		$this->queries[] = $sql;
-		return $this->query_ret;
+		// Simulate "one batch affected, then nothing left" so batched
+		// deletes terminate instead of spinning for the whole budget.
+		if ( ! isset( $this->seen_sql[ $sql ] ) ) {
+			$this->seen_sql[ $sql ] = true;
+			return $this->query_ret;
+		}
+		return 0;
 	}
 
 	public function get_var( $sql ) {
@@ -191,8 +199,8 @@ check( 'empty queue progress = 0', 0.0 === (float) $p['percent'] );
 $GLOBALS['wpdb'] = new Fake_WPDB_Retention();
 $GLOBALS['wpdb']->vars = array( 42 ); // keep_from id.
 $deleted = GPU_Queue::prune( 1, 500 );
-check( 'queue prune runs day cutoff delete', count( qmatch( '/finished_at < \d+/' ) ) === 1 );
-check( 'queue prune runs row-cap delete', count( qmatch( '/AND id < 42/' ) ) === 1 );
+check( 'queue prune runs day cutoff delete', count( qmatch( '/finished_at < \d+/' ) ) >= 1 );
+check( 'queue prune runs row-cap delete', count( qmatch( '/AND id < 42/' ) ) >= 1 );
 check( 'queue prune never deletes pending rows', count( qmatch( "/status != 'pending'/" ) ) >= 1 );
 check( 'queue prune returns deleted rows', 2 === $deleted );
 
@@ -202,8 +210,8 @@ $GLOBALS['wpdb'] = new Fake_WPDB_Retention();
 $GLOBALS['wpdb']->vars = array( 0, 0, 77, 0 );
 $res = GPU_DB::cleanup( true );
 check( 'cleanup returns counts', isset( $res['queue'], $res['logs'], $res['history'], $res['optimized'] ) );
-check( 'cleanup collapses old no_change history rows', count( qmatch( "/status = 'no_change' AND id < 77/" ) ) === 1 );
-check( 'cleanup clears finished queue rows', count( qmatch( "/^DELETE FROM wp_gpu_queue WHERE status != 'pending'$/" ) ) === 1 );
+check( 'cleanup collapses old no_change history rows', count( qmatch( "/status = 'no_change' AND id < 77/" ) ) >= 1 );
+check( 'cleanup clears finished queue rows', count( qmatch( "/^DELETE FROM wp_gpu_queue WHERE status != 'pending' LIMIT 1000$/" ) ) >= 1 );
 check( 'cleanup optimizes all three plugin tables', 3 === count( qmatch( '/^OPTIMIZE TABLE wp_gpu_(queue|logs|sync_history)$/' ) ) );
 check( 'cleanup records last-run timestamp', (int) get_option( 'gpu_last_cleanup', 0 ) > 0 );
 
@@ -212,7 +220,7 @@ $GLOBALS['wpdb'] = new Fake_WPDB_Retention();
 $GLOBALS['wpdb']->vars = array( 0, 0, 0, 0 );
 $res = GPU_DB::cleanup( false );
 check( 'soft cleanup does not optimize', 0 === count( qmatch( '/^OPTIMIZE TABLE/' ) ) );
-check( 'soft cleanup keeps finished queue rows', 0 === count( qmatch( "/^DELETE FROM wp_gpu_queue WHERE status != 'pending'$/" ) ) );
+check( 'soft cleanup keeps finished queue rows', 0 === count( qmatch( "/^DELETE FROM wp_gpu_queue WHERE status != 'pending' LIMIT 1000$/" ) ) );
 
 // 5) Daily cleanup throttle.
 $GLOBALS['wpdb'] = new Fake_WPDB_Retention();

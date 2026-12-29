@@ -194,6 +194,10 @@ final class GPU_Admin {
 		}
 		check_admin_referer( 'gpu_cleanup' );
 
+		if ( function_exists( 'set_time_limit' ) ) {
+			@set_time_limit( 300 );
+		}
+
 		$before  = GPU_DB::table_stats();
 		$result  = GPU_DB::cleanup( true );
 		$after   = GPU_DB::table_stats();

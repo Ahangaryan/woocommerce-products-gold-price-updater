@@ -196,9 +196,15 @@ class Fake_WPDB {
 		return array_shift( $this->get_col_queue ) ?? array();
 	}
 
+	private $seen_sql = array();
+
 	public function query( $sql ) {
 		$this->queries[] = $sql;
-		return 1;
+		if ( ! isset( $this->seen_sql[ $sql ] ) ) {
+			$this->seen_sql[ $sql ] = true;
+			return 1;
+		}
+		return 0;
 	}
 
 	public function insert( $table, $data, $format = array() ) {

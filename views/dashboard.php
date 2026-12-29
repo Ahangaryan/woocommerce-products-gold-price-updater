@@ -320,7 +320,7 @@ $progress_pct   = (float) ( $progress['percent'] ?? 0 );
 			<p style="margin-top:16px">
 				<a class="gpu-btn gpu-btn-danger" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=gpu_cleanup' ), 'gpu_cleanup' ) ); ?>" onclick="return confirm('<?php echo esc_js( GPU_Translations::t( 'Remove old plugin data, clear finished queue rows and optimize the plugin tables? This cannot be undone.' ) ); ?>');">🧹 <?php echo GPU_Translations::e( 'Cleanup & Optimize' ); ?></a>
 			</p>
-			<p class="description"><?php echo GPU_Translations::e( 'Applies the retention settings above, removes duplicate no-change history rows, clears finished queue rows and optimizes only the plugin tables.' ); ?></p>
+			<p class="description"><?php echo GPU_Translations::e( 'Applies retention settings, removes duplicate no-change history rows, clears finished and stale (pending/processing when no sync is running) queue rows in batches, and optimizes only the plugin tables. Any error is shown below.' ); ?></p>
 		</div>
 	</div>
 

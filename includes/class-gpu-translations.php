@@ -165,7 +165,7 @@ final class GPU_Translations {
 		'Logs'                            => 'گزارش‌ها',
 		'Cleanup & Optimize'              => 'پاک‌سازی و بهینه‌سازی',
 		'Remove old plugin data, clear finished queue rows and optimize the plugin tables? This cannot be undone.' => 'داده‌های قدیمی افزونه حذف، ردیف‌های تمام‌شده صف پاک و جدول‌های افزونه بهینه شوند؟ این کار برگشت‌پذیر نیست.',
-		'Applies the retention settings above, removes duplicate no-change history rows, clears finished queue rows and optimizes only the plugin tables.' => 'تنظیمات نگهداری بالا را اعمال می‌کند، ردیف‌های تکراری «بدون تغییر» تاریخچه را حذف می‌کند، ردیف‌های تمام‌شده صف را پاک می‌کند و فقط جدول‌های افزونه را بهینه می‌سازد.',
+		'Applies retention settings, removes duplicate no-change history rows, clears finished and stale (pending/processing when no sync is running) queue rows in batches, and optimizes only the plugin tables. Any error is shown below.' => 'تنظیمات نگهداری را اعمال می‌کند، ردیف‌های تکراری «بدون تغییر» تاریخچه را حذف می‌کند، ردیف‌های تمام‌شده و قدیمی (در انتظار/در حال پردازش وقتی بروزرسانی فعال نیست) صف را به صورت دسته‌ای پاک می‌کند و فقط جدول‌های افزونه را بهینه می‌سازد. هر خطایی در پایین نمایش داده می‌شود.',
 		'Cleanup done — %1$d rows removed (queue %2$d, logs %3$d, history %4$d). Plugin tables optimized.' => 'پاک‌سازی انجام شد — %1$d ردیف حذف شد (صف %2$d، گزارش‌ها %3$d، تاریخچه %4$d). جدول‌های افزونه بهینه شدند.',
 		'Email on Failure'                => 'ایمیل در صورت خطا',
 		'Send email after repeated sync failures' => 'ارسال ایمیل پس از خرابی‌های مکرر بروزرسانی',

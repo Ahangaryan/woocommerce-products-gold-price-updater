@@ -15,6 +15,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+if ( ! defined( 'DAY_IN_SECONDS' ) ) {
+	define( 'DAY_IN_SECONDS', 86400 );
+}
+
 final class GPU_Queue {
 
 	const CRON_HOOK      = 'gpu_queue_tick';
@@ -346,10 +350,21 @@ final class GPU_Queue {
 	 */
 	public static function clear_finished() {
 		global $wpdb;
-		$table = self::table();
+		$table  = self::table();
+		$start  = microtime( true );
+		$budget = 20;
+		$deleted = 0;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		return (int) $wpdb->query( "DELETE FROM {$table} WHERE status != 'pending'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		while ( ( microtime( true ) - $start ) < $budget ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$n = (int) $wpdb->query( "DELETE FROM {$table} WHERE status != 'pending' LIMIT 1000" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			if ( $n <= 0 ) {
+				break;
+			}
+			$deleted += $n;
+		}
+
+		return $deleted;
 	}
 
 	/**
@@ -375,20 +390,28 @@ final class GPU_Queue {
 
 		$deleted = 0;
 		$days    = max( 0, (int) $days );
+		$start   = microtime( true );
+		$budget  = 15; // seconds per prune call.
 
 		if ( $days > 0 ) {
 			$cutoff = time() - $days * DAY_IN_SECONDS;
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-			$deleted += (int) $wpdb->query(
-				$wpdb->prepare(
-					"DELETE FROM {$table} WHERE status != 'pending' AND finished_at IS NOT NULL AND finished_at < %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-					$cutoff
-				)
-			);
+			while ( ( microtime( true ) - $start ) < $budget ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$n = (int) $wpdb->query(
+					$wpdb->prepare(
+						"DELETE FROM {$table} WHERE status != 'pending' AND finished_at IS NOT NULL AND finished_at < %d LIMIT 1000", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+						$cutoff
+					)
+				);
+				if ( $n <= 0 ) {
+					break;
+				}
+				$deleted += $n;
+			}
 		}
 
 		$max_rows = max( 0, (int) $max_rows );
-		if ( $max_rows > 0 ) {
+		if ( $max_rows > 0 && ( microtime( true ) - $start ) < $budget ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$keep_from = (int) $wpdb->get_var(
 				$wpdb->prepare(
@@ -397,13 +420,19 @@ final class GPU_Queue {
 				)
 			);
 			if ( $keep_from > 0 ) {
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-				$deleted += (int) $wpdb->query(
-					$wpdb->prepare(
-						"DELETE FROM {$table} WHERE status != 'pending' AND id < %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-						$keep_from
-					)
-				);
+				while ( ( microtime( true ) - $start ) < $budget ) {
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+					$n = (int) $wpdb->query(
+						$wpdb->prepare(
+							"DELETE FROM {$table} WHERE status != 'pending' AND id < %d LIMIT 1000", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+							$keep_from
+						)
+					);
+					if ( $n <= 0 ) {
+						break;
+					}
+					$deleted += $n;
+				}
 			}
 		}
 
@@ -433,22 +462,33 @@ final class GPU_Queue {
 	 * @return int
 	 */
 	public static function clear_pending_if_idle() {
+		// Never touch pending/processing rows while a sync holds the lock.
+		if ( GPU_DB::is_locked() ) {
+			return 0;
+		}
+
 		if ( ! GPU_DB::acquire_lock( 60 ) ) {
 			return 0;
 		}
 
 		global $wpdb;
-		$table = self::table();
+		$table   = self::table();
+		$start   = microtime( true );
+		$budget  = 20;
+		$deleted = 0;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$before = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} WHERE status IN ('pending', 'processing')" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( "DELETE FROM {$table} WHERE status IN ('pending', 'processing')" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		while ( ( microtime( true ) - $start ) < $budget ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$n = (int) $wpdb->query( "DELETE FROM {$table} WHERE status IN ('pending', 'processing') LIMIT 1000" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			if ( $n <= 0 ) {
+				break;
+			}
+			$deleted += $n;
+		}
 
 		GPU_DB::release_lock();
 
-		return $before;
+		return $deleted;
 	}
 
 	/**

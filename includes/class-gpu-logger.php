@@ -14,6 +14,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+if ( ! defined( 'DAY_IN_SECONDS' ) ) {
+	define( 'DAY_IN_SECONDS', 86400 );
+}
+
 final class GPU_Logger {
 
 	const LEVEL_INFO    = 'info';
@@ -104,17 +108,26 @@ final class GPU_Logger {
 		$days  = max( 1, (int) GPU_Settings::get_setting( 'log_retention_days', 30 ) );
 		$table = GPU_DB::logs_table();
 		$deleted = 0;
+		$start   = microtime( true );
+		$budget  = 15;
+		$cutoff  = time() - $days * DAY_IN_SECONDS;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$deleted += (int) $wpdb->query(
-			$wpdb->prepare(
-				"DELETE FROM {$table} WHERE create_at < %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				time() - $days * DAY_IN_SECONDS
-			)
-		);
+		while ( ( microtime( true ) - $start ) < $budget ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$n = (int) $wpdb->query(
+				$wpdb->prepare(
+					"DELETE FROM {$table} WHERE create_at < %d LIMIT 1000", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					$cutoff
+				)
+			);
+			if ( $n <= 0 ) {
+				break;
+			}
+			$deleted += $n;
+		}
 
 		$max_rows = max( 0, (int) GPU_Settings::get_setting( 'log_max_rows', 5000 ) );
-		if ( $max_rows > 0 ) {
+		if ( $max_rows > 0 && ( microtime( true ) - $start ) < $budget ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$keep_from = (int) $wpdb->get_var(
 				$wpdb->prepare(
@@ -123,13 +136,19 @@ final class GPU_Logger {
 				)
 			);
 			if ( $keep_from > 0 ) {
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-				$deleted += (int) $wpdb->query(
-					$wpdb->prepare(
-						"DELETE FROM {$table} WHERE id < %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-						$keep_from
-					)
-				);
+				while ( ( microtime( true ) - $start ) < $budget ) {
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+					$n = (int) $wpdb->query(
+						$wpdb->prepare(
+							"DELETE FROM {$table} WHERE id < %d LIMIT 1000", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+							$keep_from
+						)
+					);
+					if ( $n <= 0 ) {
+						break;
+					}
+					$deleted += $n;
+				}
 			}
 		}
 
