@@ -35,11 +35,11 @@ final class GPU_Api_Providers {
 			'pie'    => array(
 				'label'     => 'Price Intelligence Engine',
 				'auth'      => 'header',
-				'url'       => 'https://aradev.ir/price-engine/public/api/v1/prices/gold_18k',
+				'url'       => 'https://price.aradev.ir/public/api/v1/prices/gold_18k',
 				'json_path' => 'data.price',
 				'unit'      => 'gram_18k',
 				'currency'  => 'TOMAN',
-				'note'      => 'Your Price Engine at aradev.ir. Uses X-API-Key header for auth.',
+				'note'      => 'Your Price Engine at price.aradev.ir. Uses X-API-Key header for auth.',
 			),
 			'tgju'   => array(
 				'label'     => 'TGJU (Rial per gram 18k)',
