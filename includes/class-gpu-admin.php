@@ -24,6 +24,7 @@ final class GPU_Admin {
 		add_action( 'admin_post_gpu_test_api', array( __CLASS__, 'handle_test_api' ) );
 		add_action( 'admin_post_gpu_force_sync', array( __CLASS__, 'handle_force_sync' ) );
 		add_action( 'admin_post_gpu_cleanup', array( __CLASS__, 'handle_cleanup' ) );
+		add_action( 'admin_post_gpu_release_lock', array( __CLASS__, 'handle_release_lock' ) );
 		add_action( 'wp_ajax_gpu_progress', array( __CLASS__, 'ajax_progress' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'sticky_notices' ) );
 	}
@@ -198,17 +199,32 @@ final class GPU_Admin {
 			@set_time_limit( 300 );
 		}
 
-		$before  = GPU_DB::table_stats();
-		$result  = GPU_DB::cleanup( true );
-		$after   = GPU_DB::table_stats();
+		$lock_before = GPU_DB::lock_status();
+		$before_counts = GPU_Queue::counts();
+		$before_stats  = GPU_DB::table_stats();
+
+		$result  = GPU_DB::cleanup( true, true );
+		$after_counts = GPU_Queue::counts();
+		$after_stats  = GPU_DB::table_stats();
+		$lock_after   = GPU_DB::lock_status();
+
 		$deleted = (int) $result['queue'] + (int) $result['logs'] + (int) $result['history'];
+
+		// Per-status deleted counts for the queue table.
+		$deleted_status = array(
+			'pending'    => max( 0, $before_counts['pending']    - $after_counts['pending'] ),
+			'processing' => max( 0, $before_counts['processing'] - $after_counts['processing'] ),
+			'updated'    => max( 0, $before_counts['updated']    - $after_counts['updated'] ),
+			'skipped'    => max( 0, $before_counts['skipped']    - $after_counts['skipped'] ),
+			'error'      => max( 0, $before_counts['error']      - $after_counts['error'] ),
+		);
 
 		$fmt = static function ( $s ) {
 			return sprintf( '%d rows, %.2f MB', (int) ( $s['rows'] ?? 0 ), (float) ( $s['mb'] ?? 0 ) );
 		};
 
 		$message = sprintf(
-			/* translators: 1: total deleted rows, 2: queue rows, 3: log rows, 4: history rows */
+			/* translators: 1: total deleted rows */
 			__( 'Cleanup done — %1$d rows removed (queue %2$d, logs %3$d, history %4$d).', 'gold-price-updater' ),
 			$deleted,
 			(int) $result['queue'],
@@ -216,15 +232,56 @@ final class GPU_Admin {
 			(int) $result['history']
 		);
 		$message .= ' ' . sprintf(
-			/* translators: 1: before, 2: after */
-			__( 'Queue %1$s -> %2$s; Logs %3$s -> %4$s; History %5$s -> %6$s.', 'gold-price-updater' ),
-			$fmt( $before['queue'] ?? array() ),
-			$fmt( $after['queue'] ?? array() ),
-			$fmt( $before['logs'] ?? array() ),
-			$fmt( $after['logs'] ?? array() ),
-			$fmt( $before['history'] ?? array() ),
-			$fmt( $after['history'] ?? array() )
+			/* translators: queue status breakdown */
+			__( 'Queue deleted by status: pending %1$d, processing %2$d, updated %3$d, skipped %4$d, error %5$d.', 'gold-price-updater' ),
+			$deleted_status['pending'],
+			$deleted_status['processing'],
+			$deleted_status['updated'],
+			$deleted_status['skipped'],
+			$deleted_status['error']
 		);
+		$message .= ' ' . sprintf(
+			__( 'Queue %1$s -> %2$s; Logs %3$s -> %4$s; History %5$s -> %6$s.', 'gold-price-updater' ),
+			$fmt( $before_stats['queue'] ?? array() ),
+			$fmt( $after_stats['queue'] ?? array() ),
+			$fmt( $before_stats['logs'] ?? array() ),
+			$fmt( $after_stats['logs'] ?? array() ),
+			$fmt( $before_stats['history'] ?? array() ),
+			$fmt( $after_stats['history'] ?? array() )
+		);
+
+		// Remaining rows + reason.
+		$remaining = (int) ( $after_counts['total'] ?? 0 );
+		if ( $remaining > 0 ) {
+			$reason = '';
+			if ( ( $after_counts['pending'] ?? 0 ) > 0 || ( $after_counts['processing'] ?? 0 ) > 0 ) {
+				if ( $lock_after['held'] ) {
+					$reason = __( 'Pending/processing rows remain because a sync lock is currently held.', 'gold-price-updater' );
+				} else {
+					$reason = __( 'Pending/processing rows remain (lock free — retry the button).', 'gold-price-updater' );
+				}
+			}
+			$message .= ' ' . sprintf(
+				__( 'Remaining: %1$d rows (pending %2$d, processing %3$d).', 'gold-price-updater' ),
+				$remaining,
+				(int) ( $after_counts['pending'] ?? 0 ),
+				(int) ( $after_counts['processing'] ?? 0 )
+			);
+			if ( '' !== $reason ) {
+				$message .= ' ' . $reason;
+			}
+		} else {
+			$message .= ' ' . __( 'Queue is now empty.', 'gold-price-updater' );
+		}
+
+		if ( $lock_before['held'] ) {
+			$message .= ' ' . sprintf(
+				__( 'Lock before cleanup: held (age %1$ds, timeout %2$ds, stale %3$s).', 'gold-price-updater' ),
+				(int) $lock_before['age'],
+				(int) $lock_before['timeout'],
+				$lock_before['stale'] ? 'yes' : 'no'
+			);
+		}
 
 		if ( ! empty( $result['errors'] ) ) {
 			$message .= ' ' . __( 'Errors:', 'gold-price-updater' ) . ' ' . implode( '; ', $result['errors'] );
@@ -232,7 +289,55 @@ final class GPU_Admin {
 			$message .= ' ' . __( 'Plugin tables optimized.', 'gold-price-updater' );
 		}
 
+		// Persist the last report for the diagnostics panel.
+		update_option(
+			'gpu_last_cleanup_report',
+			array(
+				'time'            => time(),
+				'deleted'         => $deleted,
+				'deleted_status'  => $deleted_status,
+				'remaining'       => $remaining,
+				'after_counts'    => $after_counts,
+				'errors'          => $result['errors'],
+				'lock_before'     => $lock_before,
+			),
+			false
+		);
+
 		self::redirect( array( 'gpu_msg' => rawurlencode( $message ), 'gpu_type' => 'updated' ) );
+	}
+
+	/**
+	 * Release a stale (or forced) sync lock from the admin panel.
+	 *
+	 * @return void
+	 */
+	public static function handle_release_lock() {
+		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+			wp_die( esc_html__( 'Permission denied.', 'gold-price-updater' ) );
+		}
+		check_admin_referer( 'gpu_release_lock' );
+
+		$info = GPU_DB::lock_status();
+		$force = isset( $_GET['force'] ) && '1' === (string) $_GET['force'];
+
+		if ( ! $info['held'] ) {
+			$message = __( 'No sync lock is currently held.', 'gold-price-updater' );
+			$type = 'updated';
+		} elseif ( ! $info['stale'] && ! $force ) {
+			$message = sprintf(
+				__( 'Sync lock is held and looks active (age %1$ds, timeout %2$ds). Not released. Add &force=1 to override.', 'gold-price-updater' ),
+				(int) $info['age'],
+				(int) $info['timeout']
+			);
+			$type = 'error';
+		} else {
+			GPU_DB::force_release_lock( true );
+			$message = __( 'Sync lock released.', 'gold-price-updater' );
+			$type = 'updated';
+		}
+
+		self::redirect( array( 'gpu_msg' => rawurlencode( $message ), 'gpu_type' => $type ) );
 	}
 
 	/**
@@ -297,6 +402,8 @@ final class GPU_Admin {
 		$progress  = GPU_Queue::progress();
 		$counts    = $progress['counts'];
 		$db_stats  = GPU_DB::table_stats();
+		$lock_status = GPU_DB::lock_status();
+		$last_cleanup_report = get_option( 'gpu_last_cleanup_report', array() );
 		$last_hist = GPU_DB::history_last();
 		$history   = GPU_DB::history_recent( 10 );
 		$logs      = GPU_Logger::recent( 30 );

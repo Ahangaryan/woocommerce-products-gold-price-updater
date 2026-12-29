@@ -459,20 +459,49 @@ final class GPU_Queue {
 	 * between syncs. Returns the number of rows removed (0 when a sync is
 	 * active or the lock cannot be acquired).
 	 *
+	 * When $force is true (admin button) the call retries the sync lock for
+	 * a short while, releases it first when it is stale, and then deletes
+	 * every pending/processing row it can reach within the time budget.
+	 *
+	 * @param bool $force
+	 *
 	 * @return int
 	 */
-	public static function clear_pending_if_idle() {
-		// Never touch pending/processing rows while a sync holds the lock.
-		if ( GPU_DB::is_locked() ) {
-			return 0;
+	public static function clear_pending_if_idle( $force = false ) {
+		global $wpdb;
+		$table = self::table();
+
+		if ( $force ) {
+			$lock = GPU_DB::lock_status();
+
+			// Stale lock from a dead sync: release it first.
+			if ( $lock['held'] && $lock['stale'] ) {
+				GPU_DB::force_release_lock( true );
+			}
+
+			// Wait briefly for a genuinely active sync to finish (up to 10s).
+			if ( GPU_DB::is_locked() ) {
+				$wait_start = microtime( true );
+				while ( GPU_DB::is_locked() && ( microtime( true ) - $wait_start ) < 10 ) {
+					usleep( 250000 );
+				}
+			}
+
+			if ( GPU_DB::is_locked() ) {
+				// Still held by an active sync — do not corrupt it.
+				return 0;
+			}
+		} else {
+			// Never touch pending/processing rows while a sync holds the lock.
+			if ( GPU_DB::is_locked() ) {
+				return 0;
+			}
 		}
 
 		if ( ! GPU_DB::acquire_lock( 60 ) ) {
 			return 0;
 		}
 
-		global $wpdb;
-		$table   = self::table();
 		$start   = microtime( true );
 		$budget  = 20;
 		$deleted = 0;

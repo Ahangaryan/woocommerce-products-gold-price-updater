@@ -4,6 +4,24 @@ All notable changes to Gold Price Updater for WooCommerce are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/).
 
+## [1.5.3] — 2026-12-29
+
+### Fixed
+- **Cleanup left pending/processing rows behind**: the deep-clean button now
+  clears pending and processing queue rows even when a stale sync lock is
+  held (it detects staleness, releases the dead lock, waits briefly for a
+  genuinely active sync, and only then skips). Previously a held lock made
+  `clear_pending_if_idle()` return 0 and left hundreds of thousands of rows.
+- **Detailed cleanup report**: the button now reports how many rows were
+  removed per status (pending / processing / updated / skipped / error),
+  how many remain and why, plus before/after lock state.
+
+### Added
+- **Lock diagnostics on the dashboard**: sync-lock state (held/free, age,
+  timeout, stale/active), last cleanup time and its report.
+- **Release Stale Lock / Force Release Lock buttons** in the Database
+  Maintenance panel.
+
 ## [1.5.0] — 2026-12-29
 
 ### Fixed

@@ -205,6 +205,72 @@ final class GPU_DB {
 		return ! empty( $result );
 	}
 
+	/**
+	 * Detailed lock state for the dashboard / diagnostics.
+	 *
+	 * @return array{held: bool, connection_id: int, taken_at: int, age: int, timeout: int, stale: bool}
+	 */
+	public static function lock_status() {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared
+		$conn = $wpdb->get_var(
+			$wpdb->prepare( 'SELECT IS_USED_LOCK(%s)', self::LOCK_NAME )
+		);
+
+		$held     = ! empty( $conn );
+		$taken    = (int) get_transient( 'gpu_lock_taken_at' );
+		$timeout  = max( 60, (int) GPU_Settings::get_setting( 'lock_timeout', 300 ) );
+		$age      = ( $taken > 0 ) ? ( time() - $taken ) : 0;
+		$stale    = $held && $taken > 0 && $age > $timeout;
+
+		return array(
+			'held'           => $held,
+			'connection_id'  => $held ? (int) $conn : 0,
+			'taken_at'       => $taken,
+			'age'            => $age,
+			'timeout'        => $timeout,
+			'stale'          => $stale,
+		);
+	}
+
+	/**
+	 * Force-release a stale lock by killing the holding connection (best
+	 * effort) and clearing the taken_at marker. Only effective when the lock
+	 * is actually stale; returns false otherwise.
+	 *
+	 * @param bool $force Ignore the staleness check (admin override).
+	 *
+	 * @return bool True when a release was attempted.
+	 */
+	public static function force_release_lock( $force = false ) {
+		$info = self::lock_status();
+
+		if ( ! $info['held'] ) {
+			delete_transient( 'gpu_lock_taken_at' );
+			return true;
+		}
+
+		if ( ! $force && ! $info['stale'] ) {
+			return false;
+		}
+
+		// Kill the holding connection so GET_LOCK is released cross-session.
+		if ( $info['connection_id'] > 0 ) {
+			try {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared
+				$wpdb = $GLOBALS['wpdb'];
+				$wpdb->query( 'KILL ' . (int) $info['connection_id'] );
+			} catch ( \Throwable $e ) {
+				// Ignore — killing may fail on shared hosting; fall through.
+			}
+		}
+
+		self::release_lock( true );
+
+		return true;
+	}
+
 	// ---------------------------------------------------------------- history
 
 	/**
@@ -456,11 +522,14 @@ final class GPU_DB {
 	/**
 	 * Run the retention policy on every plugin table.
 	 *
-	 * @param bool $deep Also clear finished queue rows and OPTIMIZE the tables (admin button).
+	 * @param bool $deep           Also clear finished queue rows and OPTIMIZE the tables (admin button).
+	 * @param bool $force_pending  When true (admin button), also clear pending/processing
+	 *                             queue rows, retrying the sync lock for a short while and
+	 *                             releasing it when it is stale.
 	 *
 	 * @return array{queue: int, logs: int, history: int, optimized: list<string>, errors: list<string>}
 	 */
-	public static function cleanup( $deep = false ) {
+	public static function cleanup( $deep = false, $force_pending = false ) {
 		$result = array(
 			'queue'     => 0,
 			'logs'      => 0,
@@ -482,9 +551,10 @@ final class GPU_DB {
 
 		// Stale pending/processing rows are never touched by the daily prune
 		// (an active sync must keep them), so clear them only when no sync is
-		// running. In manual mode the daily run skips this entirely.
+		// running. In manual mode the daily run skips this entirely. The admin
+		// button forces the attempt (with a short lock wait + stale release).
 		if ( $deep || $auto ) {
-			$result['queue'] += GPU_Queue::clear_pending_if_idle();
+			$result['queue'] += GPU_Queue::clear_pending_if_idle( $force_pending || $deep );
 		}
 
 		if ( $deep ) {

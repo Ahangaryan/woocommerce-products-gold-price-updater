@@ -17,6 +17,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 /** @var array<string, int>   $counts */
 /** @var array<string, mixed> $progress */
 /** @var array<string, array{rows: int, mb: float}> $db_stats */
+/** @var array<string, mixed> $lock_status */
+/** @var array<string, mixed> $last_cleanup_report */
 /** @var array<string, mixed> $last_hist */
 /** @var list<array<string, mixed>> $history */
 /** @var list<array<string, mixed>> $logs */
@@ -321,6 +323,39 @@ $progress_pct   = (float) ( $progress['percent'] ?? 0 );
 				<a class="gpu-btn gpu-btn-danger" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=gpu_cleanup' ), 'gpu_cleanup' ) ); ?>" onclick="return confirm('<?php echo esc_js( GPU_Translations::t( 'Remove old plugin data, clear finished queue rows and optimize the plugin tables? This cannot be undone.' ) ); ?>');">🧹 <?php echo GPU_Translations::e( 'Cleanup & Optimize' ); ?></a>
 			</p>
 			<p class="description"><?php echo GPU_Translations::e( 'Applies retention settings, removes duplicate no-change history rows, clears finished and stale (pending/processing when no sync is running) queue rows in batches, and optimizes only the plugin tables. Any error is shown below.' ); ?></p>
+
+			<!-- Diagnostics -->
+			<div style="margin-top:16px;padding:12px;border:1px solid var(--gpu-border);border-radius:8px;background:var(--gpu-card-bg)">
+				<strong><?php echo GPU_Translations::e( 'Diagnostics' ); ?>:</strong>
+				<?php
+				$ls = is_array( $lock_status ) ? $lock_status : array();
+				?>
+				<span style="margin-left:8px">
+					<?php echo GPU_Translations::e( 'Sync lock' ); ?>:
+					<?php echo ! empty( $ls['held'] ) ? GPU_Translations::e( 'HELD' ) : GPU_Translations::e( 'free' ); ?>
+					<?php if ( ! empty( $ls['held'] ) ) : ?>
+						(<?php echo GPU_Translations::e( 'age' ); ?> <?php echo (int) ( $ls['age'] ?? 0 ); ?>s,
+						<?php echo GPU_Translations::e( 'timeout' ); ?> <?php echo (int) ( $ls['timeout'] ?? 0 ); ?>s,
+						<?php echo ! empty( $ls['stale'] ) ? GPU_Translations::e( 'stale' ) : GPU_Translations::e( 'active' ); ?>)
+					<?php endif; ?>
+				</span>
+				<?php if ( is_array( $last_cleanup_report ) && ! empty( $last_cleanup_report['time'] ) ) : ?>
+					<br>
+					<span>
+						<?php echo GPU_Translations::e( 'Last cleanup' ); ?>:
+						<?php echo wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $last_cleanup_report['time'] ); ?>
+						— <?php echo GPU_Translations::e( 'deleted' ); ?> <?php echo (int) ( $last_cleanup_report['deleted'] ?? 0 ); ?>,
+						<?php echo GPU_Translations::e( 'remaining' ); ?> <?php echo (int) ( $last_cleanup_report['remaining'] ?? 0 ); ?>
+					</span>
+				<?php endif; ?>
+				<br>
+				<a class="gpu-btn gpu-btn-secondary" style="margin-top:8px;display:inline-block" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=gpu_release_lock' ), 'gpu_release_lock' ) ); ?>" onclick="return confirm('<?php echo esc_js( GPU_Translations::t( 'Release the sync lock? Only do this if a sync is stuck.' ) ); ?>');">
+					🔓 <?php echo GPU_Translations::e( 'Release Stale Lock' ); ?>
+				</a>
+				<a class="gpu-btn gpu-btn-secondary" style="margin-top:8px;display:inline-block;margin-left:8px" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=gpu_release_lock&force=1' ), 'gpu_release_lock' ) ); ?>" onclick="return confirm('<?php echo esc_js( GPU_Translations::t( 'Force release the sync lock even if it looks active? This can interrupt a running sync.' ) ); ?>');">
+					⚠️ <?php echo GPU_Translations::e( 'Force Release Lock' ); ?>
+				</a>
+			</div>
 		</div>
 	</div>
 
